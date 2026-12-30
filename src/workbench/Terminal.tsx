@@ -138,10 +138,10 @@ export function Terminal({ className }: { className?: string }) {
     'min-h-11 min-w-11 rounded-md bg-slate-800 px-3 font-mono text-xs text-slate-200 ring-1 ring-inset ring-slate-700 active:bg-slate-700';
 
   return (
-    <div className={cn('flex min-h-0 flex-col gap-2', className)}>
+    <div className={cn('flex min-h-0 w-full min-w-0 max-w-full flex-col gap-2', className)}>
       {!hardcore && <CheatSheet onPick={paste} />}
       <div
-        className="flex min-h-[18rem] flex-1 flex-col overflow-hidden rounded-lg bg-slate-950 ring-1 ring-slate-800"
+        className="flex min-h-[18rem] w-full min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-slate-950 ring-1 ring-slate-800"
         onClick={() => inputRef.current?.focus()}
       >
         <div
@@ -149,16 +149,26 @@ export function Terminal({ className }: { className?: string }) {
           role="log"
           aria-live="polite"
           aria-label="Terminal output"
-          className="flex-1 overflow-auto p-3 font-mono text-xs leading-5"
+          className="min-w-0 flex-1 overflow-x-auto overflow-y-auto px-3 py-3 font-mono text-xs leading-5"
         >
           {lines.map((l, i) => (
-            <div key={i} className={cn('whitespace-pre', TONE[l.tone ?? 'out'])}>
+            <div
+              key={i}
+              data-line
+              className={cn(
+                'whitespace-pre-wrap break-words sm:whitespace-pre sm:break-normal',
+                TONE[l.tone ?? 'out'],
+              )}
+            >
               {l.text || '\u00a0'}
             </div>
           ))}
         </div>
-        <div className="flex items-center gap-2 border-t border-slate-800 px-3">
-          <label htmlFor="pg-terminal-input" className="shrink-0 font-mono text-xs text-cyan-300">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 border-t border-slate-800 px-3 py-1 sm:flex-nowrap sm:py-0">
+          <label
+            htmlFor="pg-terminal-input"
+            className="max-w-full shrink-0 break-all pt-1 font-mono text-xs text-cyan-300 sm:pt-0"
+          >
             {prompt}
           </label>
           <input
@@ -175,7 +185,7 @@ export function Terminal({ className }: { className?: string }) {
             autoCorrect="off"
             spellCheck={false}
             aria-label="Terminal command"
-            className="min-h-11 flex-1 bg-transparent font-mono text-xs text-slate-100 outline-none"
+            className="min-h-11 w-0 min-w-0 flex-1 basis-40 bg-transparent font-mono text-xs text-slate-100 outline-none"
           />
         </div>
       </div>

@@ -112,4 +112,16 @@ describe('Terminal (task 11.1, R12)', () => {
     render(<Terminal />);
     expect(log()).toHaveTextContent('203.0.113.10');
   });
+
+  it('wraps long lines on phones instead of clipping them', async () => {
+    const user = userEvent.setup();
+    render(<Terminal />);
+    await user.type(input(), 'kubectl get pods{Enter}');
+    for (const line of log().querySelectorAll('[data-line]')) {
+      expect(line.className).toContain('whitespace-pre-wrap');
+      expect(line.className).toContain('break-words');
+    }
+    expect(log().className).toContain('overflow-x-auto');
+    expect(input().className).toContain('min-w-0');
+  });
 });

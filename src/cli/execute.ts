@@ -74,5 +74,8 @@ export function execute(world: World, raw: string, opts: ExecOptions = {}): Exec
     if (!result.quietActions && r.result.message) output.push(...lines(r.result.message));
   }
   if (!failed && result.after) output.push(...result.after(w));
+  if ((result.actions ?? []).length === 0 && !output.some((l) => l.tone === 'err')) {
+    w = reduce(w, { type: 'cli/run' }, { source: 'cli', raw: line }).world;
+  }
   return { world: w, lines: output, ...(result.clear ? { clear: true } : {}) };
 }

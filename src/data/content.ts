@@ -1,11 +1,24 @@
 /**
- * Registry of all authored content. Content modules are added here as they are written
- * (Lab: task group 16, Drills: 17, Missions: 15). tests/content.test.ts validates
- * everything registered here.
+ * Registry of all authored content. tests/content.test.ts validates everything here.
  */
+import type { World } from '../sim/world/types';
 import type { BlastScenario, CommandDrill, ConceptDef, TracerScenario } from '../types/content';
+import { dataConcepts } from './concepts/data';
+import { edgeConcepts } from './concepts/edge';
+import { gitopsConcepts } from './concepts/gitops';
+import { k8sConcepts } from './concepts/k8s';
+import { obsConcepts } from './concepts/obs';
+import { blastScenarios as blast } from './drills/blast';
+import { commandDrills as commands } from './drills/commands';
+import { tracerScenarios as tracer } from './drills/tracer';
 
-export const concepts: ConceptDef[] = [];
-export const tracerScenarios: TracerScenario[] = [];
-export const blastScenarios: BlastScenario[] = [];
-export const commandDrills: CommandDrill[] = [];
+export const concepts: ConceptDef[] = [
+  ...edgeConcepts,
+  ...k8sConcepts,
+  ...gitopsConcepts,
+  ...dataConcepts,
+  ...obsConcepts,
+];
+export const tracerScenarios: TracerScenario[] = tracer;
+export const blastScenarios: BlastScenario[] = blast;
+export const commandDrills: CommandDrill<World>[] = commands;

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
-import { listMissions, PLANNED_MISSIONS } from '../../data/missions';
+import { listMissions } from '../../data/missions';
 import { formatClock } from '../../sim/mission/scoring';
 import { useProgressStore } from '../../store/progressStore';
 import { useSimStore } from '../../store/simStore';
@@ -13,8 +13,6 @@ export default function MissionsPage() {
   const missions = listMissions();
   const bests = useProgressStore((s) => s.missionBests);
   const current = useSimStore((s) => s.world.mission);
-  const ready = new Set(missions.map((m) => m.number));
-  const planned = PLANNED_MISSIONS.filter((p) => !ready.has(p.number));
   return (
     <>
       <PageHeader
@@ -58,21 +56,6 @@ export default function MissionsPage() {
             </li>
           );
         })}
-        {planned.map((p) => (
-          <li key={p.number}>
-            <Card className="h-full opacity-80">
-              <p className="text-xs font-semibold uppercase tracking-wide text-rose-300">
-                Mission {p.number}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-slate-50">{p.title}</h2>
-              <p className="text-sm text-slate-300">{p.sub}</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <Badge>Par {formatClock(p.parMttrSec)}</Badge>
-                <Badge tone="info">Coming next</Badge>
-              </div>
-            </Card>
-          </li>
-        ))}
       </ul>
     </>
   );

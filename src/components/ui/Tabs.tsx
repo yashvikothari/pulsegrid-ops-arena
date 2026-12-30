@@ -42,7 +42,7 @@ export function Tabs({ items, value, onChange, label, className }: TabsProps) {
 
   const active = items[activeIndex];
   return (
-    <div className={className}>
+    <div className={cn('min-w-0', className)}>
       <div
         role="tablist"
         aria-label={label}
@@ -81,7 +81,7 @@ export function Tabs({ items, value, onChange, label, className }: TabsProps) {
           role="tabpanel"
           id={`${baseId}-panel-${active.id}`}
           aria-labelledby={`${baseId}-tab-${active.id}`}
-          className="pt-3"
+          className="min-w-0 pt-3"
         >
           {active.content}
         </div>

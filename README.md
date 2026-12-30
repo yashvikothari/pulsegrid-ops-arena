@@ -13,10 +13,9 @@ There is no backend. All state lives in browser memory and localStorage, and eve
 IP, and credential is synthetic (`pulsegrid.sim`, `10.50.0.0/21`, RFC 5737 public ranges).
 See [`.kiro/steering/project-rules.md`](.kiro/steering/project-rules.md).
 
-> Status: the app shell, simulation engine, six chaos faults, CLI, workbench (terminal, ArgoCD,
-> Grafana, config editor), architecture map, Chaos Sandbox, and mission framework are in place.
-> Missions 1–3, Lab concepts, and drills are next. See the spec in
-> [`.kiro/specs/pulsegrid-ops-arena/`](.kiro/specs/pulsegrid-ops-arena/).
+All four modes are playable: 27 Lab concepts across 5 pillars, 23 drills, 3 War-Room missions,
+and a Chaos Sandbox with 6 faults. The spec lives in
+[`.kiro/specs/pulsegrid-ops-arena/`](.kiro/specs/pulsegrid-ops-arena/).
 
 ## Local development
 
@@ -51,7 +50,56 @@ before anything changes.
 
 ## Authoring content
 
-Content lives in typed modules under `src/data/`, using the types in `src/types/content.ts`.
-Register new content in `src/data/content.ts`. The test suite checks that every item has all
-three hint levels and that all data is synthetic. A detailed guide comes with the first
-content modules.
+All content is typed TypeScript under `src/data/`, using the types in `src/types/content.ts`.
+Everything is registered in `src/data/content.ts` (Lab and drills) or `src/data/missions/index.ts`
+(missions). `npm test` then checks it:
+
+- `tests/content.test.ts`: unique ids, all three hint levels, an explanation for every quiz
+  option, well-formed diagrams, tracer paths that only use defined hops, real map nodes in
+  blast scenarios, and links that point at existing drills and missions.
+- `tests/compliance.test.ts`: scans every source file for IPs outside `10.50.0.0/21`,
+  `203.0.113.0/24`, and `198.51.100.0/24`, domains outside `*.pulsegrid.sim`, and secret-shaped
+  strings without `FAKE`.
+
+### Hints
+
+Every concept, drill, and mission objective has a `HintSet`:
+
+- `l1`: a gentle nudge that says where to look.
+- `l2`: the first-principles mechanism.
+- `l3`: `{ text, why, command? }`, the exact step and why it works. If you add a `command`, it must
+  run in the in-app CLI (see requirements Appendix F). Hardcore Mode hides Level 3.
+
+### Add a Lab concept
+
+Add a `ConceptDef` to the pillar file in `src/data/concepts/` (id `<pillar>.<slug>`). The
+`diagram` is a `DiagramSpec`: 2–6 `steps`, optional `links` (one label per arrow), and a `broken`
+state that marks `down` steps, `cut` arrows, or changed `sub` labels, plus a one-line `note`.
+The same component draws every diagram, top to bottom on phones and left to right on wider screens.
+
+### Add a drill
+
+- **Tracer** (`src/data/drills/tracer.ts`): define `hops`, one or more `variants` (each a path of
+  hop ids), at least two `distractors` that are on no path, and `wrongOrderFeedback`.
+- **Blast radius** (`src/data/drills/blast.ts`): a setup, an action, a 3–4 option question,
+  `affected` map nodes, and a `saferAlternative`.
+- **Command** (`src/data/drills/commands.ts`): `accepted` commands (compared after normalization,
+  so flag order and `--k=v` vs `--k v` do not matter; `<pod>` is the drill's subject pod and
+  `<any>` matches one token), `wrong` commands with explanations, `chips`, and a `world` builder
+  (faults, a `setup` function, and warm-up ticks). The output comes from the real CLI handlers.
+
+### Add a mission
+
+Create `src/data/missions/mN-<slug>.ts` exporting a `MissionDef<World, ActionLogEntry>` and add
+it to the registry in `src/data/missions/index.ts`. A mission has:
+
+- `faults` and `setup(w)` (mutate the World draft; use `systemCommit` for anything ArgoCD
+  manages, or selfHeal will undo it).
+- `objectives`: each a `check(w)` plus hints. An objective counts as met after it passes for 3
+  ticks in a row.
+- `antiPatterns`: `detect(log, w)` over the learner's own actions.
+- A 4-option `checkpoint`, `postmortem` text, optional `creditActions`, and a `solutionScript`
+  (CLI lines, `tick N`, or `ui:{json action}`).
+
+`tests/missions.replay.test.ts` replays every solution script and requires rank S within par, so
+a new mission is not done until its script wins cleanly.

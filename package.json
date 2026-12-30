@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "check:bundle": "node scripts/check-bundle.mjs"
   },
   "dependencies": {
     "immer": "^10.1.1",

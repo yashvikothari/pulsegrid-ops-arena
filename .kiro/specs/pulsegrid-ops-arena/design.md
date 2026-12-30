@@ -419,9 +419,9 @@ Each objective must pass for 3 consecutive ticks **[R16.5]**. The runtime stores
 - **Anti-patterns**: more than one imperative rollback attempt; turning off selfHeal or autoSync on a prod app; `rollouts abort` after the revert (leaves v2.4.1 active).
 - **Checkpoint**: "Why did your `kubectl rollout undo` disappear within seconds?" Correct answer: ArgoCD treats git as desired state and selfHeal reconciles live drift back to it.
 
-### Mission 2: Flannel vs Cilium NetworkPolicy split + stage memory overcommit (par 8:00)
+### Mission 2: Flannel vs Calico NetworkPolicy split + stage memory overcommit (par 8:00)
 
-- **Setup**: commit `7be41d0 feat(auth-core): default-deny ingress` exists in `apps/auth-core/{dev,stage}/values.yaml` with `networkPolicy.ingress: []`. dev-k3s uses Flannel (`enforcesNetworkPolicy=false`). Stage uses Cilium. Stage `media-worker`: 4 replicas, request 256Mi, limit 2Gi, steady usage about 1.4Gi. Stage has 2 nodes with 4Gi allocatable each, so pods OOM under load spikes. Fault `stage-mem-overcommit` is active.
+- **Setup**: commit `7be41d0 feat(auth-core): default-deny ingress` exists in `apps/auth-core/{dev,stage}/values.yaml` with `networkPolicy.ingress: []`. dev-k3s uses Flannel (`enforcesNetworkPolicy=false`). Stage uses Calico (prod uses Cilium). Stage `media-worker`: 4 replicas, request 256Mi, limit 2Gi, steady usage about 1.4Gi. Stage has 2 nodes with 4Gi allocatable each, so pods OOM under load spikes. Fault `stage-mem-overcommit` is active.
 - **Signals**: stage login 503s; `kubectl --context=stage exec deploy/pulse-api -- curl -m5 http://auth-core:8443/healthz` times out, while the same in dev returns `200 OK`; `describe pod` shows OOMKilled with exit code 137; `describe node` shows memory limits above 100% of allocatable (for example `5632Mi (137%)`).
 - **Intended fix**: add an ingress rule to stage `auth-core` values (`from: podSelector app=pulse-api, port 8443`) and commit. Set `media-worker` requests to about 1536Mi and limits to about 1792Mi, and reduce replicas to fit, or keep 4 replicas with right-sized requests that trigger Pending (the learner then sees why requests matter). Commit through `values.yaml`.
 - **Objectives**: reachability true *and* a default-deny policy on auth-core still exists; zero OOMKills for 3 ticks; sum of stage memory requests ≤ allocatable.
@@ -518,3 +518,13 @@ MTTR is `(tickAtAllMet − mission.startTick) × 2` seconds. It counts only acti
 - **Terminal scrollback** is kept in a UI store, so switching tabs does not lose output. Command history is persisted in progress.
 - **Map layout** is chosen by container width (vertical under 560 px). Wheel zoom needs Ctrl/Cmd or a trackpad pinch, so page scrolling still works.
 - **Grafana** is lazy-loaded with Recharts, keeping it out of the initial bundle.
+
+## 21. Implementation notes (task groups 15–18)
+
+- **CNI**: stage runs Calico and prod runs Cilium (changed from the original plan at the user's request). Both enforce NetworkPolicy, so Mission 2 is "Flannel vs Calico".
+- **Concept diagrams** use one data-driven `DiagramSpec` (ordered steps, arrow labels, broken state) instead of 27 hand-drawn SVGs. It stacks vertically on phones.
+- **Command drills** build their own World (faults, setup, warm-up ticks) and grade with the CLI normalizer. `<pod>` resolves to the drill's subject pod and `<any>` matches one token.
+- **Read-only CLI commands** are logged as `cli/run` actions so missions can credit diagnostics. They never appear in the postmortem timeline.
+- **Mission 2 objective (c)** checks that media-worker's memory request covers real usage (≥ 1Gi, limit ≤ 1.5 × request) and every pod is scheduled. The original "sum of requests ≤ allocatable" was already true under the fault, because the fault lowers requests.
+- **Map edges** are quadratic curves routed around every other node and label; labels have a background halo. A unit test checks that no edge crosses another node or label in either layout.
+- **Budgets**: a test keeps an all-faults tick under 8 ms, and CI fails if initial JS exceeds 400 KB gzip.

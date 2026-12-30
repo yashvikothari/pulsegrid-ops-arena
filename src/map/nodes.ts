@@ -73,7 +73,7 @@ export const MAP_NODE_DEFS: Record<MapNodeId, MapNodeDef> = {
   'cluster-stage': {
     id: 'cluster-stage',
     label: 'stage',
-    sub: 'Cilium',
+    sub: 'Calico',
     group: 'clusters',
     tab: 'terminal',
     focus: { terminalInput: 'kubectl --context=stage get pods' },
@@ -81,7 +81,7 @@ export const MAP_NODE_DEFS: Record<MapNodeId, MapNodeDef> = {
   'cluster-prod': {
     id: 'cluster-prod',
     label: 'prod',
-    sub: 'Calico',
+    sub: 'Cilium',
     group: 'clusters',
     tab: 'terminal',
     focus: { terminalInput: 'kubectl --context=prod get pods' },

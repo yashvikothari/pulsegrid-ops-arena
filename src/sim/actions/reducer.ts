@@ -22,6 +22,8 @@ const ok = (message?: string): ActionResult => ({ ok: true, ...(message ? { mess
 
 function apply(w: World, a: Action): ActionResult {
   switch (a.type) {
+    case 'cli/run':
+      return ok();
     case 'session/useContext':
       w.session.kubeContext = a.env;
       return ok(`Switched to context "${a.env}".`);

@@ -45,7 +45,7 @@ function WafRow({ rule }: { rule: WafRule }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-slate-100">{rule.name}</p>
-          <p className="font-mono text-[11px] text-slate-500">
+          <p className="font-mono text-[11px] text-slate-400">
             {rule.id} · scope {rule.paths.length ? rule.paths.join(', ') : 'all paths'}
             {rule.fpRate > 0 ? ` · known false positives ${(rule.fpRate * 100).toFixed(0)}%` : ''}
           </p>
@@ -405,7 +405,7 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
                     ? 'text-emerald-300'
                     : l.startsWith('-')
                       ? 'text-rose-300'
-                      : 'text-slate-500'
+                      : 'text-slate-400'
                 }
               >
                 {l}
@@ -437,7 +437,7 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
           {result.text}
         </p>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-400">
         Changes here are commits to pulsegrid/gitops on main. ArgoCD reconciles the clusters from
         git.
       </p>

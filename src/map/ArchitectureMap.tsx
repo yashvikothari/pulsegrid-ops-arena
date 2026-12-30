@@ -9,6 +9,7 @@ import { NODE_HEALTH } from '../workbench/nodeHealth';
 import { edgeRps, flowDuration } from './flows';
 import { HORIZONTAL, MAP_EDGES, VERTICAL, type MapLayout } from './layouts';
 import { MAP_NODE_DEFS } from './nodes';
+import { routeAll } from './routing';
 import { usePanZoom } from './usePanZoom';
 
 export interface ArchitectureMapProps {
@@ -20,6 +21,14 @@ export interface ArchitectureMapProps {
   layout?: 'horizontal' | 'vertical';
   className?: string;
 }
+
+/** Text halo in the panel color, so any line passing near a label is hidden behind it. */
+const HALO = {
+  stroke: '#0b1222',
+  strokeWidth: 4,
+  strokeLinejoin: 'round',
+  paintOrder: 'stroke',
+} as const;
 
 /** Container width, or undefined until measured (and in jsdom). */
 function useWidth<T extends HTMLElement>() {
@@ -53,6 +62,7 @@ export function ArchitectureMap({
   const svgRef = useRef<SVGSVGElement>(null);
   const pz = usePanZoom(svgRef, L.width);
   const health = useMemo(() => nodeHealth(world), [world]);
+  const routes = useMemo(() => routeAll(L, MAP_EDGES), [L]);
   const r = L.radius;
 
   const select = (id: MapNodeId) => {
@@ -101,38 +111,39 @@ export function ArchitectureMap({
               </text>
             </g>
           ))}
-          {MAP_EDGES.map((e) => {
-            const a = L.nodes[e.from];
-            const b = L.nodes[e.to];
-            const rps = edgeRps(world, e);
-            const dur = flowDuration(rps);
-            const down = health[e.to].health === 'down';
-            const animate = !reducedMotion && dur > 0 && e.kind !== 'control';
-            return (
-              <line
-                key={`${e.from}-${e.to}`}
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                stroke={
-                  down
-                    ? '#fb7185'
-                    : e.kind === 'control'
-                      ? '#475569'
-                      : e.kind === 'telemetry'
-                        ? '#334155'
-                        : '#38bdf8'
-                }
-                strokeOpacity={e.kind === 'flow' ? 0.7 : 0.6}
-                strokeWidth={e.kind === 'flow' ? 1.5 + Math.min(3, Math.log10(rps + 1) / 1.2) : 1.2}
-                strokeDasharray={e.kind === 'control' ? '3 5' : animate ? '6 8' : undefined}
-                className={animate ? 'pg-flow' : undefined}
-                style={animate ? { animationDuration: `${dur}s` } : undefined}
-                aria-hidden
-              />
-            );
-          })}
+          <g aria-hidden>
+            {MAP_EDGES.map((e, i) => {
+              const rps = edgeRps(world, e);
+              const dur = flowDuration(rps);
+              const down = health[e.to].health === 'down';
+              const animate = !reducedMotion && dur > 0 && e.kind !== 'control';
+              return (
+                <path
+                  key={`${e.from}-${e.to}`}
+                  d={routes[i]?.d}
+                  fill="none"
+                  data-edge={`${e.from}>${e.to}`}
+                  stroke={
+                    down
+                      ? '#fb7185'
+                      : e.kind === 'control'
+                        ? '#64748b'
+                        : e.kind === 'telemetry'
+                          ? '#475569'
+                          : '#38bdf8'
+                  }
+                  strokeOpacity={e.kind === 'flow' ? 0.75 : 0.7}
+                  strokeWidth={
+                    e.kind === 'flow' ? 1.5 + Math.min(3, Math.log10(rps + 1) / 1.2) : 1.2
+                  }
+                  strokeDasharray={e.kind === 'control' ? '3 5' : animate ? '6 8' : undefined}
+                  strokeLinecap="round"
+                  className={animate ? 'pg-flow' : undefined}
+                  style={animate ? { animationDuration: `${dur}s` } : undefined}
+                />
+              );
+            })}
+          </g>
           {MAP_NODES.map((id) => {
             const p = L.nodes[id];
             const def = MAP_NODE_DEFS[id];
@@ -189,11 +200,19 @@ export function ArchitectureMap({
                   fill="#e2e8f0"
                   fontWeight={600}
                   aria-hidden
+                  {...HALO}
                 >
                   {def.label}
                 </text>
                 {def.sub && (
-                  <text y={r + 26} textAnchor="middle" fontSize={9.5} fill="#94a3b8" aria-hidden>
+                  <text
+                    y={r + 26}
+                    textAnchor="middle"
+                    fontSize={9.5}
+                    fill="#94a3b8"
+                    aria-hidden
+                    {...HALO}
+                  >
                     {def.sub}
                   </text>
                 )}
@@ -223,7 +242,7 @@ export function ArchitectureMap({
           </li>
         ))}
         {highlighted && highlighted.size > 0 && <li className="text-amber-300">◌ fault target</li>}
-        <li>— traffic · - - control (ArgoCD, Teleport)</li>
+        <li>— traffic and telemetry · - - control (ArgoCD, Teleport)</li>
       </ul>
     </div>
   );

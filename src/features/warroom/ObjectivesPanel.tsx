@@ -42,7 +42,7 @@ export function ObjectivesPanel({ def }: { def: Mission }) {
                     aria-hidden
                   />
                 ) : (
-                  <Circle size={18} className="mt-0.5 shrink-0 text-slate-500" aria-hidden />
+                  <Circle size={18} className="mt-0.5 shrink-0 text-slate-400" aria-hidden />
                 )}
                 <div className="flex-1">
                   <p className="text-sm text-slate-100">{o.label}</p>
@@ -91,7 +91,7 @@ export function ObjectivesPanel({ def }: { def: Mission }) {
           ))}
         </section>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-400">
         Level 3 hints cost an S rank. Anti-patterns are flagged as you go.
       </p>
     </Card>

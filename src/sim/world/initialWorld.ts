@@ -104,7 +104,7 @@ function buildCluster(env: EnvId, rng: Rng): Cluster {
     env,
     name: env === 'dev' ? 'dev-k3s' : `${env}-managed`,
     flavor: env === 'dev' ? 'k3s' : 'managed',
-    cni: env === 'dev' ? 'flannel' : env === 'stage' ? 'cilium' : 'calico',
+    cni: env === 'dev' ? 'flannel' : env === 'stage' ? 'calico' : 'cilium',
     version: env === 'dev' ? 'v1.30.4+k3s1' : 'v1.30.4',
     nodes: nodesFor(env),
     workloads,

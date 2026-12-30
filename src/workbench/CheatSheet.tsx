@@ -6,7 +6,7 @@ export function CheatSheet({ onPick }: { onPick: (cmd: string) => void }) {
     <details className="group rounded-lg bg-slate-900 ring-1 ring-slate-800" open>
       <summary className="flex min-h-11 cursor-pointer items-center px-3 text-xs font-semibold uppercase tracking-wide text-slate-300">
         Command cheat-sheet
-        <span className="ml-auto text-[11px] font-normal normal-case text-slate-500">
+        <span className="ml-auto text-[11px] font-normal normal-case text-slate-400">
           click to paste, Enter to run
         </span>
       </summary>
