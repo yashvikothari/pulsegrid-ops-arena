@@ -6,6 +6,7 @@ import { produce } from 'immer';
 import { getMission } from '../../data/missions';
 import { completeSync, onRemoteAdvanced, startSync } from '../controllers/argocd';
 import { ensureReplicaSet } from '../controllers/kube';
+import { runCronJob } from '../controllers/jobs';
 import { abort, promote, retry } from '../controllers/rollouts';
 import { faultDef } from '../faults/registry';
 import { pushEvent } from '../world/events';
@@ -16,6 +17,19 @@ import type { Action, ActionMeta, ActionResult } from './types';
 
 /** A tsh certificate lasts 12 simulated hours (360 ticks at 120 simulated seconds each). */
 export const TSH_TTL_TICKS = 360;
+
+/** Databases reachable through Teleport. pg-prod is the managed prod cluster. */
+export const DB_NAMES = { 'pg-prod': true, 'pg-stage': true, 'pg-dev': true } as const;
+
+function dbFor(
+  w: World,
+  db?: string,
+):
+  | { tables: World['data']['postgres']['tables']; indexes: World['data']['postgres']['indexes'] }
+  | undefined {
+  if (!db || db === 'pg-prod') return w.data.postgres;
+  return w.data.databases[db];
+}
 
 const fail = (error: string): ActionResult => ({ ok: false, error });
 const ok = (message?: string): ActionResult => ({ ok: true, ...(message ? { message } : {}) });
@@ -232,16 +246,193 @@ function apply(w: World, a: Action): ActionResult {
       return ok();
 
     case 'db/vacuum': {
-      const tables = w.data.postgres.tables.filter((t) => !a.table || t.name === a.table);
+      const target = dbFor(w, a.db);
+      if (!target) return fail(`FATAL:  database "${a.db}" does not exist`);
+      const tables = target.tables.filter((t) => !a.table || t.name === a.table);
       if (tables.length === 0) return fail(`ERROR:  relation "${a.table}" does not exist`);
-      for (const t of tables) t.deadTup = 0;
+      for (const t of tables) {
+        t.deadTup = 0;
+        t.lastAutovacuumTick = w.tick;
+      }
+      if (a.full)
+        for (const ix of target.indexes)
+          if (tables.some((t) => t.name === ix.table)) ix.bloatPct = 0;
+      pushEvent(w, {
+        level: a.full ? 'warn' : 'info',
+        source: 'data',
+        reason: 'Vacuum',
+        message: `${a.full ? 'VACUUM FULL (ACCESS EXCLUSIVE lock)' : 'VACUUM'} ${a.table ?? '(all tables)'} on ${a.db ?? 'pg-prod'}`,
+      });
+      return ok(a.full ? 'VACUUM' : 'VACUUM');
+    }
+    case 'db/reindex': {
+      const target = dbFor(w, a.db);
+      const ix = target?.indexes.find((x) => x.name === a.index);
+      if (!target || !ix) return fail(`ERROR:  relation "${a.index}" does not exist`);
+      ix.bloatPct = 0;
+      ix.sizeMb = Math.round(ix.sizeMb * 0.4);
+      return ok('REINDEX');
+    }
+    case 'tsh/proxyDb': {
+      if (!w.session.tshLoggedIn) return fail('ERROR: not logged in. Run tsh login first.');
+      if (!(a.db in DB_NAMES)) return fail(`ERROR: database "${a.db}" not found. Run tsh db ls.`);
+      if (a.port < 1024 || a.port > 65535)
+        return fail('ERROR: --port must be between 1024 and 65535');
+      w.session.dbTunnels[String(a.port)] = a.db;
+      return ok();
+    }
+
+    case 'kube/deletePvc': {
+      const c = w.clusters[a.env];
+      const pvc = c.pvcs.find((p) => p.name === a.name);
+      if (!pvc)
+        return fail(`Error from server (NotFound): persistentvolumeclaims "${a.name}" not found`);
+      if (pvc.usedBy !== null) {
+        pvc.status = 'Terminating';
+        pushEvent(w, {
+          level: 'warn',
+          source: 'kube',
+          env: a.env,
+          reason: 'FailedDelete',
+          object: `persistentvolumeclaim/${pvc.name}`,
+          message: `PVC is mounted by ${pvc.usedBy} pods. kubernetes.io/pvc-protection keeps it Terminating until those pods are gone.`,
+        });
+        return ok(
+          `persistentvolumeclaim "${pvc.name}" deleted\n(it stays Terminating: the claim is still mounted by ${pvc.usedBy})`,
+        );
+      }
+      c.pvcs = c.pvcs.filter((p) => p !== pvc);
+      const pv = c.pvs.find((v) => v.name === pvc.volume);
+      if (pv) {
+        if (pv.reclaimPolicy === 'Delete') {
+          c.pvs = c.pvs.filter((v) => v !== pv);
+          for (const [id, vol] of Object.entries(w.volumes))
+            if (vol.pv === pv.name) delete w.volumes[id];
+        } else {
+          pv.status = 'Released';
+          for (const vol of Object.values(w.volumes))
+            if (vol.pv === pv.name) vol.state = 'available';
+        }
+      }
+      return ok(`persistentvolumeclaim "${pvc.name}" deleted`);
+    }
+    case 'kube/patchPv': {
+      const pv = w.clusters[a.env].pvs.find((v) => v.name === a.name);
+      if (!pv) return fail(`Error from server (NotFound): persistentvolumes "${a.name}" not found`);
+      pv.reclaimPolicy = a.reclaimPolicy;
+      return ok(`persistentvolume/${a.name} patched`);
+    }
+    case 'db/read':
+      return ok();
+    case 'db/setAutovacuum': {
+      const target = a.db && a.db !== 'pg-prod' ? w.data.databases[a.db] : undefined;
+      if (!a.db || a.db === 'pg-prod')
+        return fail(
+          'ERROR:  permission denied: prod table settings are managed in the provider console and by the platform team',
+        );
+      if (!target?.tables.some((t) => t.name === a.table))
+        return fail(`ERROR:  relation "${a.table}" does not exist`);
+      target.autovacuum = a.on;
+      return ok('ALTER TABLE');
+    }
+    case 'kube/deletePv': {
+      const c = w.clusters[a.env];
+      const pv = c.pvs.find((v) => v.name === a.name);
+      if (!pv) return fail(`Error from server (NotFound): persistentvolumes "${a.name}" not found`);
+      if (pv.status === 'Bound')
+        return fail(
+          `error: persistentvolume "${pv.name}" is bound to ${pv.claim}. kubernetes.io/pv-protection blocks the delete; delete the claim first.`,
+        );
+      c.pvs = c.pvs.filter((v) => v !== pv);
+      // Retain means Kubernetes never deletes the cloud disk: it is left unattached.
+      for (const vol of Object.values(w.volumes)) if (vol.pv === pv.name) vol.pv = null;
+      return ok(`persistentvolume "${pv.name}" deleted`);
+    }
+    case 'cloud/deleteVolume': {
+      const vol = w.volumes[a.volumeId];
+      if (!vol)
+        return fail(
+          `An error occurred (InvalidVolume.NotFound) when calling the DeleteVolume operation: The volume '${a.volumeId}' does not exist.`,
+        );
+      if (vol.state === 'in-use')
+        return fail(
+          `An error occurred (VolumeInUse) when calling the DeleteVolume operation: Volume ${a.volumeId} is currently attached.`,
+        );
+      if (vol.pv !== null)
+        return fail(
+          `An error occurred (VolumeInUse) when calling the DeleteVolume operation: Volume ${a.volumeId} still backs PersistentVolume ${vol.pv}. Delete the PV first.`,
+        );
+      delete w.volumes[a.volumeId];
+      return ok();
+    }
+    case 'kube/patchSecret': {
+      const sec = w.clusters[a.env].secrets[a.name];
+      if (!sec) return fail(`Error from server (NotFound): secrets "${a.name}" not found`);
+      Object.assign(sec.data, a.data);
+      sec.rev += 1;
+      sec.updatedTick = w.tick;
+      pushEvent(w, {
+        level: 'info',
+        source: 'kube',
+        env: a.env,
+        reason: 'SecretUpdated',
+        object: `secret/${a.name}`,
+        message: `secret ${a.name} updated (keys: ${Object.keys(a.data).join(', ')}). Running pods keep the values they started with.`,
+      });
+      return ok(`secret/${a.name} patched`);
+    }
+    case 'jobs/trigger': {
+      const cj = runCronJob(w, a.env, a.name, true);
+      if (!cj) return fail(`Error from server (NotFound): cronjobs.batch "${a.name}" not found`);
+      const run = cj.runs[cj.runs.length - 1];
+      return ok(`job.batch/${a.name}-${run?.id ?? 0} created (${run?.status ?? 'Unknown'})`);
+    }
+    case 's3/putLifecycle': {
+      w.data.s3[a.bucket].lifecycle = a.rule;
       pushEvent(w, {
         level: 'info',
         source: 'data',
-        reason: 'Vacuum',
-        message: `VACUUM ${a.table ?? '(all tables)'}`,
+        reason: 'LifecycleChanged',
+        message: `s3://${a.bucket} lifecycle: ${a.rule ? JSON.stringify(a.rule) : 'removed'}`,
       });
-      return ok('VACUUM');
+      return ok();
+    }
+    case 'opensearch/setReplicas': {
+      if (!Number.isInteger(a.replicas) || a.replicas < 0 || a.replicas > 5)
+        return fail('{"error":"number_of_replicas must be 0..5"}');
+      w.data.opensearch.replicas = a.replicas;
+      return ok('{"acknowledged":true}');
+    }
+    case 'opensearch/deleteIndex': {
+      if (!w.data.opensearch.indices.includes(a.index))
+        return fail(
+          `{"error":{"type":"index_not_found_exception","reason":"no such index [${a.index}]"},"status":404}`,
+        );
+      w.data.opensearch.indices = w.data.opensearch.indices.filter((i) => i !== a.index);
+      return ok('{"acknowledged":true}');
+    }
+    case 'vm/ufwAllow': {
+      const vm = w.vms[a.vm];
+      if (!vm) return fail(`ssh: Could not resolve hostname ${a.vm}`);
+      if (!vm.ufw.some((r) => r.port === a.port && r.from === a.from && r.proto === a.proto))
+        vm.ufw.push({ port: a.port, proto: a.proto, from: a.from });
+      return ok('Rule added');
+    }
+    case 'vm/ufwDelete': {
+      const vm = w.vms[a.vm];
+      if (!vm) return fail(`ssh: Could not resolve hostname ${a.vm}`);
+      const before = vm.ufw.length;
+      vm.ufw = vm.ufw.filter((r) => !(r.port === a.port && r.from === a.from));
+      return before === vm.ufw.length
+        ? fail('Could not delete non-existent rule')
+        : ok('Rule deleted');
+    }
+    case 'vm/reconcile': {
+      const vm = w.vms[a.vm];
+      if (!vm) return fail(`ssh: Could not resolve hostname ${a.vm}`);
+      if (a.op === 'start') vm.reconcile.runRequested = true;
+      else vm.reconcile.enabled = a.op === 'enable';
+      return ok();
     }
 
     case 's3/rm': {

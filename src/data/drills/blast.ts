@@ -489,4 +489,252 @@ export const blastScenarios: BlastScenario[] = [
     saferAlternative:
       'Never use unbounded values like user_id as labels. Drop the label with a relabel rule in the Collector or Prometheus and keep per-user detail in traces or logs.',
   },
+  {
+    id: 'blast.versioning-suspend',
+    title: 'Suspend versioning to stop backup growth',
+    setup:
+      'pulsegrid-backups has versioning Enabled. The backup-retention CronJob runs aws s3 rm on dumps older than 7 days, but the bucket keeps growing, and bucket-quota-monitor now times out listing hundreds of thousands of versions.',
+    action: 'Suspend versioning on pulsegrid-backups to stop the growth.',
+    question: {
+      prompt: 'What happens next?',
+      options: [
+        {
+          id: 'a',
+          text: 'S3 deletes all the noncurrent versions, and the bucket shrinks right away.',
+          explanation:
+            'Suspending versioning only changes how new writes and deletes behave. Versions that already exist stay stored and billed.',
+        },
+        {
+          id: 'b',
+          text: 'Nothing changes at all, because S3 ignores a suspend on a bucket that already has versions.',
+          explanation:
+            'S3 does apply the suspend. From then on, new writes and deletes act on a null version instead of keeping history.',
+        },
+        {
+          id: 'c',
+          text: 'Old versions stay and keep costing storage, the monitor still times out, and new dumps lose delete protection.',
+          explanation:
+            'Correct. Suspend is not a cleanup. The noncurrent versions remain, and any new overwrite or delete now destroys the only copy, so a bad job or a mistake can wipe backups.',
+        },
+        {
+          id: 'd',
+          text: 'The backup-retention job starts failing because rm is not allowed on a suspended bucket.',
+          explanation:
+            'DeleteObject works on a suspended bucket. The job keeps running; its deletes simply stop being recoverable.',
+        },
+      ],
+      correctId: 'c',
+      hints: {
+        l1: 'Ask whether suspending versioning touches versions that already exist.',
+        l2: 'Versioning state controls what happens to future writes and deletes. Removing old noncurrent versions needs a lifecycle rule or explicit deletes of each version id.',
+        l3: {
+          text: 'Pick the option where old versions stay and delete protection is lost.',
+          command: 'aws s3api get-bucket-lifecycle-configuration --bucket pulsegrid-backups',
+          why: 'The bucket has no rule for noncurrent versions. That missing rule is the real cause of the growth, not versioning itself.',
+        },
+      },
+    },
+    affected: ['s3'],
+    saferAlternative:
+      'Keep versioning Enabled and add a lifecycle rule with NoncurrentVersionExpiration (for example 30 days) and ExpiredObjectDeleteMarker. S3 then removes old versions on its own while recent deletes stay recoverable.',
+  },
+  {
+    id: 'blast.retain-pv-orphan',
+    title: 'Delete old PVCs with a Retain policy',
+    setup:
+      'Prod has 3 old PVCs left over from a removed workload. Their PVs have reclaimPolicy: Retain. A cleanup ticket asks to remove unused storage.',
+    action:
+      'kubectl delete the 3 PVCs, see them disappear from kubectl get pvc, and close the ticket.',
+    question: {
+      prompt: 'What happens next?',
+      options: [
+        {
+          id: 'a',
+          text: 'The PVs move to Released, and the 3 cloud volumes still exist and still bill every month.',
+          explanation:
+            'Correct. Retain means Kubernetes never deletes the backing volume. The PV is kept in Released state until someone deletes it and the volume by hand.',
+        },
+        {
+          id: 'b',
+          text: 'The PVs and their cloud volumes are deleted along with the PVCs.',
+          explanation:
+            'That is the Delete reclaim policy. With Retain, removing the claim leaves the volume in place on purpose, so data is not lost by mistake.',
+        },
+        {
+          id: 'c',
+          text: 'The PVs go back to Available, and new PVCs will bind to them and reuse the old data.',
+          explanation:
+            'A Released PV still holds a claimRef to the old PVC, so new claims do not bind to it until an admin clears it.',
+        },
+        {
+          id: 'd',
+          text: 'The delete is refused because Retain blocks PVC deletion.',
+          explanation:
+            'Retain only controls what happens to the volume afterward. What blocks a PVC delete is a pod still using it, through the pvc-protection finalizer.',
+        },
+      ],
+      correctId: 'a',
+      hints: {
+        l1: 'A PVC and a PV are two objects. Ask which one the reclaim policy is about.',
+        l2: 'The PVC is a claim, and the PV points at a real cloud volume. reclaimPolicy decides what happens to that volume when the claim goes away: Delete removes it, Retain keeps it.',
+        l3: {
+          text: 'Pick the option where the PVs are Released and the volumes keep billing.',
+          command: 'kubectl --context=prod get pv',
+          why: 'The list shows the 3 PVs in Released with reclaim policy Retain. Each one still maps to a volume that costs money.',
+        },
+      },
+    },
+    affected: ['cluster-prod'],
+    saferAlternative:
+      'Check Used By in kubectl describe pvc first. After deleting the PVCs, confirm the PVs show Released, take a snapshot if the data might be needed, then delete each PV and its cloud volume.',
+  },
+  {
+    id: 'blast.tsdb-size-cap',
+    title: 'Raise the Prometheus size cap past the disk',
+    setup:
+      'Prometheus on obs-vm-01 has retention_time 180d and retention_size 80GB on a 200GB disk. High-cardinality histograms fill 80GB in about 25 days, so a 30-day SLO query has no data for the start of its window and times out.',
+    action: 'Raise retention_size from 80GB to 400GB to "get 180 days back".',
+    question: {
+      prompt: 'What happens next?',
+      options: [
+        {
+          id: 'a',
+          text: 'Prometheus refuses to start because the cap is larger than the disk.',
+          explanation:
+            'Prometheus does not compare retention_size to the disk size. It accepts the value and keeps writing.',
+        },
+        {
+          id: 'b',
+          text: '180 days of history come back at once.',
+          explanation:
+            'Blocks already deleted by the old cap are gone. A bigger cap can only keep more of what is written from now on.',
+        },
+        {
+          id: 'c',
+          text: 'Prometheus compresses old blocks harder so 180 days fit in 200GB.',
+          explanation:
+            'There is no cap-driven extra compression. Block size depends on the number of series and samples.',
+        },
+        {
+          id: 'd',
+          text: 'The size cap is never reached, so the disk fills to 100% in about two months and Prometheus stops ingesting.',
+          explanation:
+            'Correct. At about 3.2GB a day, 200GB is full long before 400GB. When writes fail, the head and WAL cannot be saved, so new samples are lost and the VM can break.',
+        },
+      ],
+      correctId: 'd',
+      hints: {
+        l1: 'Compare the new cap with the size of the disk.',
+        l2: 'A retention cap only protects the disk if it is smaller than the disk. If data per day stays the same, a larger cap just moves the failure from "short history" to "disk full".',
+        l3: {
+          text: 'Pick the option where the disk fills before the cap is hit.',
+          command: 'tsh ssh obs-vm-01 -- curl -s localhost:9090/api/v1/status/tsdb',
+          why: 'The TSDB status shows which metrics have the most series. Cutting those lowers bytes per day, which is the real fix.',
+        },
+      },
+    },
+    affected: ['prometheus', 'grafana'],
+    saferAlternative:
+      'Keep the 80GB cap and drop apiserver_request_duration_seconds_bucket and traces_spanmetrics_duration_seconds_bucket with metric_relabel_configs in ops/obs-vm/prometheus.yml. Fewer series per day means the same cap holds more days.',
+  },
+  {
+    id: 'blast.ufw-manual-edit',
+    title: 'Hand-typed UFW rule during an incident',
+    setup:
+      'Stage collectors in 10.50.2.0/24 cannot send OTLP to port 4317 on obs-vm-01. The VM is configured from pulsegrid/gitops by the ansible-reconcile systemd timer, which runs /opt/ops/reconcile.sh every hour.',
+    action:
+      'Run tsh ssh obs-vm-01 -- sudo ufw allow from 10.50.2.0/24 to any port 4317, see stage traces arrive, and close the ticket.',
+    question: {
+      prompt: 'What happens next?',
+      options: [
+        {
+          id: 'a',
+          text: 'The rule stays forever, because UFW saves rules to disk.',
+          explanation:
+            'UFW does save the rule, but the reconcile run resets UFW to the rules in host_vars. Saving to disk does not protect it from that.',
+        },
+        {
+          id: 'b',
+          text: 'Stage telemetry works until the next hourly reconcile, which resets UFW to git and drops it again.',
+          explanation:
+            'Correct. Ansible renders UFW from ufw_rules in ops/ansible/host_vars/obs-vm-01.yml. The hand-typed rule is not there, so the next run removes it and the incident comes back.',
+        },
+        {
+          id: 'c',
+          text: 'ArgoCD sees the drift on the VM and reverts the rule within minutes.',
+          explanation:
+            'ArgoCD only manages Kubernetes objects. The VM is reset by the Ansible timer, not by ArgoCD.',
+        },
+        {
+          id: 'd',
+          text: 'Ansible copies the new rule back into git on its next run.',
+          explanation:
+            'Reconcile is one-way. It applies git to the host and never writes host changes back to git.',
+        },
+      ],
+      correctId: 'b',
+      hints: {
+        l1: 'Ask what else changes the firewall on obs-vm-01, and how often.',
+        l2: 'A reconcile loop makes the host match git on every run. Any change made only on the host is drift, and drift is removed.',
+        l3: {
+          text: 'Pick the option where the rule is lost on the next reconcile.',
+          command: 'tsh ssh obs-vm-01 -- systemctl status ansible-reconcile',
+          why: 'The timer status shows when the next run is. That run applies host_vars, which does not have the rule.',
+        },
+      },
+    },
+    affected: ['otel', 'cluster-stage', 'grafana'],
+    saferAlternative:
+      'Keep the hand rule only as a stopgap, and in the same incident commit the rule to ufw_rules in ops/ansible/host_vars/obs-vm-01.yml. Close the ticket after a reconcile run has applied it from git.',
+  },
+  {
+    id: 'blast.secret-no-restart',
+    title: 'Patch a rotated Secret without a restart',
+    setup:
+      'The push provider rotated the notify-webhook token. The Secret notify-webhook in prod (keys token and url) is managed outside git. notify-svc reads the token as an environment variable when its container starts.',
+    action:
+      'kubectl --context=prod patch secret notify-webhook with the new token and do not restart notify-svc.',
+    question: {
+      prompt: 'What happens next?',
+      options: [
+        {
+          id: 'a',
+          text: 'Running notify-svc pods keep sending the old token and get 401s until each pod restarts for some other reason.',
+          explanation:
+            'Correct. An env var is copied into the process at start. Updating the Secret changes etcd, not the memory of processes that are already running.',
+        },
+        {
+          id: 'b',
+          text: 'Kubernetes restarts notify-svc pods on its own when a Secret they use changes.',
+          explanation:
+            'Kubernetes does not restart pods when a Secret changes. A restart has to come from a rollout or a tool built for that.',
+        },
+        {
+          id: 'c',
+          text: 'ArgoCD selfHeal reverts the Secret to the old token.',
+          explanation:
+            'The Secret is not in git, so ArgoCD does not manage it and has nothing to revert to.',
+        },
+        {
+          id: 'd',
+          text: 'The pods pick up the new token within a minute, the same way a mounted file updates.',
+          explanation:
+            'Mounted Secret files can update in place, but env vars never do. notify-svc reads an env var.',
+        },
+      ],
+      correctId: 'a',
+      hints: {
+        l1: 'Ask when notify-svc reads the token: once at start, or on every call?',
+        l2: 'Environment variables are fixed when a container starts. The Secret object can change, but running processes still hold the old copy.',
+        l3: {
+          text: 'Pick the option where running pods keep the old token.',
+          command: 'kubectl --context=prod rollout restart deploy/notify-svc',
+          why: 'This is the missing step. New pods read the env var from the updated Secret.',
+        },
+      },
+    },
+    affected: ['cluster-prod'],
+    saferAlternative:
+      'After the patch, run kubectl rollout restart deploy/notify-svc and check that calls succeed. Also move the notify-digest CronJob off its plaintext webhookUrl to webhookSecretRef: { name: notify-webhook, key: url }.',
+  },
 ];

@@ -128,6 +128,7 @@ export function newPod(w: Workload, hash: string, tick: number, rng: Rng): Pod {
     startedTick: tick,
     cpuM: 0,
     memMi: 0,
+    secretValues: {},
   };
 }
 
@@ -210,6 +211,16 @@ export function schedulePending(world: World, c: Cluster, tick: number): void {
 }
 
 /** Creates missing pods and removes surplus or outdated ones. */
+/** Values a container reads from Secrets when it starts (env vars are fixed after that). */
+export function readSecrets(c: Cluster, w: Workload): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const ref of w.secretRefs) {
+    const v = c.secrets[ref.secretName]?.data[ref.key];
+    if (v !== undefined) out[`${ref.secretName}/${ref.key}`] = v;
+  }
+  return out;
+}
+
 export function reconcileWorkload(
   world: World,
   c: Cluster,
@@ -228,7 +239,11 @@ export function reconcileWorkload(
       const remove = new Set(pods.slice(0, surplus).map((p) => p.name));
       w.pods = w.pods.filter((p) => !remove.has(p.name));
     }
-    for (let i = pods.length; i < count; i++) w.pods.push(newPod(w, hash, tick, rng));
+    for (let i = pods.length; i < count; i++) {
+      const pod = newPod(w, hash, tick, rng);
+      pod.secretValues = readSecrets(c, w);
+      w.pods.push(pod);
+    }
   }
   // Pods from ReplicaSets that are no longer desired.
   const outdated = w.pods.filter((p) => !sets.has(p.rsHash));

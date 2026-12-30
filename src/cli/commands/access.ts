@@ -7,9 +7,10 @@ import type { World } from '../../sim/world/types';
 import { pgTable, relativeTime, table } from '../format';
 import { flagStr } from '../parse';
 import { err, fail, lines, muted, out, type CliContext, type CliResult } from '../types';
+import { sshCommand } from './remote';
 
-export const TSH_SUBCOMMANDS = ['login', 'logout', 'status', 'ls', 'db', 'ssh'] as const;
-export const DATABASES = ['pg-prod', 'pg-stage'] as const;
+export const TSH_SUBCOMMANDS = ['login', 'logout', 'status', 'ls', 'db', 'proxy', 'ssh'] as const;
+export const DATABASES = ['pg-prod', 'pg-stage', 'pg-dev'] as const;
 
 export function certValid(world: World): boolean {
   return (
@@ -95,6 +96,7 @@ export function tshCommand(ctx: CliContext): CliResult {
                 '[readonly sre]',
                 'env=stage',
               ],
+              ['pg-dev', 'Postgres (dev) via PgBouncer + Stunnel', '[sre]', 'env=dev'],
             ],
           ).map(out),
         };
@@ -115,10 +117,32 @@ export function tshCommand(ctx: CliContext): CliResult {
       }
       return fail('usage: tsh db (ls|login <db>|connect <db>)');
     }
+    case 'proxy': {
+      if (sub2 !== 'db') return fail('usage: tsh proxy db --tunnel --port <local port> <db>');
+      if (!certValid(world))
+        return fail('ERROR: not logged in. Run: tsh login --proxy=' + HOSTS.teleport);
+      const db = arg;
+      if (!db || !(DATABASES as readonly string[]).includes(db))
+        return fail(`ERROR: database "${db ?? ''}" not found. Run tsh db ls.`);
+      const port = Number(flagStr(p, 'port') ?? 15432);
+      if (!Number.isInteger(port)) return fail('ERROR: --port must be a number');
+      return {
+        lines: [],
+        actions: [{ type: 'tsh/proxyDb', db, port }],
+        after: () => [
+          out(
+            `Started authenticated tunnel for the Postgres database "${db}" on localhost:${port}.`,
+          ),
+          out('Use the following command to connect to the database:'),
+          muted(`  psql -h localhost -p ${port} -c "<sql>"`),
+          muted(
+            `(tunnel: localhost:${port} → Teleport proxy ${HOSTS.teleport} (TLS, your short-lived cert) → DB agent on bastion → PgBouncer ${PRIVATE_IPS.pgbouncer}:6432 → Postgres)`,
+          ),
+        ],
+      };
+    }
     case 'ssh':
-      return fail(
-        'Interactive shells are not simulated. Use kubectl, docker, or psql from this terminal.',
-      );
+      return sshCommand(ctx);
   }
   return {
     lines: lines(
@@ -132,14 +156,63 @@ const SUPPORTED_SQL = [
   'SELECT state, count(*) FROM pg_stat_activity GROUP BY state',
   'SHOW POOLS',
   'SHOW autovacuum',
-  'VACUUM <table>',
+  'SELECT indexrelname, relname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) FROM pg_stat_user_indexes ORDER BY idx_scan',
+  'VACUUM <table> (also VACUUM ANALYZE, VACUUM FULL)',
+  'REINDEX INDEX <index>',
+  'ALTER TABLE <table> SET (autovacuum_enabled = true)',
   'SELECT 1',
 ];
 
-export function psqlCommand(ctx: CliContext): CliResult {
-  const { world, args: p } = ctx;
+/** Where `psql` connects: a tsh tunnel on localhost, the session's db, or (blocked) a direct host. */
+function psqlTarget(
+  world: World,
+  p: CliContext['args'],
+): { ok: true; db: string; via: string } | { ok: false; lines: CliResult['lines'] } {
+  const host = flagStr(p, 'h', 'host');
+  const port = flagStr(p, 'p', 'port');
+  if (host && host !== 'localhost') {
+    return {
+      ok: false,
+      lines: [
+        err(
+          `psql: error: connection to server at "${host}", port ${port ?? '5432'} failed: Connection timed out`,
+        ),
+        muted(
+          `The data subnet only accepts Postgres connections from the Teleport DB agent on the bastion (${PRIVATE_IPS.bastion}). Direct port 5432 is blocked by the security group.`,
+        ),
+        muted(
+          'Open a tunnel instead: tsh proxy db --tunnel --port 15432 pg-dev, then psql -h localhost -p 15432',
+        ),
+      ],
+    };
+  }
+  if (host === 'localhost') {
+    const db = world.session.dbTunnels[port ?? '5432'];
+    if (!db) {
+      return {
+        ok: false,
+        lines: [
+          err(
+            `psql: error: connection to server at "localhost", port ${port ?? '5432'} failed: Connection refused`,
+          ),
+          muted(
+            'Is a tsh proxy db tunnel listening on that port? Run tsh proxy db --tunnel --port <port> <db>.',
+          ),
+        ],
+      };
+    }
+    if (!certValid(world))
+      return {
+        ok: false,
+        lines: [
+          err('psql: error: SSL error: tunnel certificate has expired. Run tsh login again.'),
+        ],
+      };
+    return { ok: true, db, via: `tunnel localhost:${port} → teleport` };
+  }
   if (!world.session.tshLoggedIn) {
     return {
+      ok: false,
       lines: [
         err('psql: error: connection to server failed: no valid Teleport certificate'),
         muted(
@@ -150,24 +223,63 @@ export function psqlCommand(ctx: CliContext): CliResult {
     };
   }
   if (!certValid(world))
-    return fail('psql: error: SSL error: certificate has expired. Run tsh login again.');
+    return {
+      ok: false,
+      lines: [err('psql: error: SSL error: certificate has expired. Run tsh login again.')],
+    };
+  return { ok: true, db: world.session.tshDb ?? 'pg-prod', via: 'teleport' };
+}
+
+export function psqlCommand(ctx: CliContext): CliResult {
+  const { world, args: p } = ctx;
+  const target = psqlTarget(world, p);
+  if (!target.ok) return { lines: target.lines };
   const sql = flagStr(p, 'c', 'command');
   if (!sql)
     return fail(
       `psql: interactive mode is not simulated. Use psql -c "<sql>".\nSupported:\n  ${SUPPORTED_SQL.join('\n  ')}`,
     );
   const q = sql.trim().replace(/;$/, '').replace(/\s+/g, ' ');
-  const db = world.session.tshDb ?? 'pg-prod';
+  const db = target.db;
   const banner = muted(
-    `-- ${db} via teleport → pgbouncer ${PRIVATE_IPS.pgbouncer}:6432 (transaction pool) → stunnel TLS → postgres ${PRIVATE_IPS.postgres}:5432`,
+    `-- ${db} via ${target.via} → pgbouncer ${PRIVATE_IPS.pgbouncer}:6432 (transaction pool) → stunnel TLS → postgres`,
   );
-  const pg = world.data.postgres;
+  const pg =
+    db === 'pg-prod'
+      ? world.data.postgres
+      : (world.data.databases[db] ?? { autovacuum: true, tables: [], indexes: [] });
+  const dbArg = db === 'pg-prod' ? {} : { db };
+  const audit = (view: string) => [{ type: 'db/read' as const, db, view }];
+  if (/pg_stat_user_indexes/i.test(q)) {
+    const rows = [...pg.indexes].sort((a, b) => a.scans - b.scans);
+    return {
+      actions: audit('pg_stat_user_indexes'),
+      quietActions: true,
+      lines: [
+        banner,
+        ...pgTable(
+          ['indexrelname', 'relname', 'idx_scan', 'size', 'bloat_pct'],
+          rows.map((ix) => [
+            ix.name,
+            ix.table,
+            ix.scans,
+            ix.sizeMb >= 1024
+              ? `${(ix.sizeMb / 1024).toFixed(1)} GB`
+              : `${Math.round(ix.sizeMb)} MB`,
+            ix.bloatPct.toFixed(1),
+          ]),
+        ).map(out),
+      ],
+    };
+  }
   if (/pg_stat_user_tables/i.test(q)) {
     const rows = [...pg.tables];
     if (/order by n_dead_tup desc/i.test(q)) rows.sort((a, b) => b.deadTup - a.deadTup);
     else rows.sort((a, b) => a.name.localeCompare(b.name));
     const withPct = /dead_pct|n_live_tup/i.test(q);
     return {
+      actions: audit('pg_stat_user_tables'),
+      quietActions: true,
       lines: [
         banner,
         ...pgTable(
@@ -227,14 +339,57 @@ export function psqlCommand(ctx: CliContext): CliResult {
   }
   if (/^show autovacuum$/i.test(q))
     return {
-      lines: [banner, ...pgTable(['autovacuum'], [[pg.autovacuum ? 'on' : 'off']]).map(out)],
+      lines: [
+        banner,
+        ...pgTable(
+          ['autovacuum'],
+          [[pg.autovacuum ? 'on' : 'off (table setting autovacuum_enabled = false)']],
+        ).map(out),
+      ],
     };
   if (/^select 1$/i.test(q)) return { lines: [banner, ...pgTable(['?column?'], [[1]]).map(out)] };
-  const vac = /^vacuum(?:\s*\([^)]*\))?(?:\s+(\w+))?$/i.exec(q);
+  const vac = /^vacuum(?:\s*\(([^)]*)\))?((?:\s+(?:full|analyze|verbose))*)(?:\s+(\w+))?$/i.exec(q);
   if (vac) {
-    const table = vac[1];
-    return { lines: [banner], actions: [{ type: 'db/vacuum', ...(table ? { table } : {}) }] };
+    const table = vac[3];
+    const full = /full/i.test(`${vac[1] ?? ''} ${vac[2] ?? ''}`);
+    return {
+      lines: [
+        banner,
+        ...(full
+          ? [
+              muted(
+                'VACUUM FULL rewrites the table under an ACCESS EXCLUSIVE lock: reads and writes wait until it finishes.',
+              ),
+            ]
+          : []),
+      ],
+      actions: [
+        {
+          type: 'db/vacuum',
+          ...dbArg,
+          ...(table ? { table } : {}),
+          ...(full ? { full: true } : {}),
+        },
+      ],
+    };
   }
+  const alter =
+    /^alter table (\w+) set \(\s*autovacuum_enabled\s*=\s*(true|false|on|off)\s*\)$/i.exec(q);
+  if (alter?.[1])
+    return {
+      lines: [banner],
+      actions: [
+        {
+          type: 'db/setAutovacuum',
+          table: alter[1],
+          on: /true|on/i.test(alter[2] ?? ''),
+          ...dbArg,
+        },
+      ],
+    };
+  const reindex = /^reindex index (?:concurrently )?(\w+)$/i.exec(q);
+  if (reindex?.[1])
+    return { lines: [banner], actions: [{ type: 'db/reindex', index: reindex[1], ...dbArg }] };
   if (/^alter system/i.test(q)) {
     return {
       lines: [

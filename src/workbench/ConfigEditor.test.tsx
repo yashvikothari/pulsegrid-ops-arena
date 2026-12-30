@@ -119,3 +119,45 @@ describe('values editor layout', () => {
     expect(ta.className).toContain('min-w-0');
   });
 });
+
+describe('ops files (Phase 2)', () => {
+  it('opens an Ansible file, validates it, and explains how it is applied', () => {
+    render(<ConfigEditor />);
+    fireEvent.click(screen.getByRole('tab', { name: /GitOps/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ops file' }), {
+      target: { value: 'ops/ansible/host_vars/obs-vm-01.yml' },
+    });
+    const ta = screen.getByRole('textbox', {
+      name: 'Edit ops/ansible/host_vars/obs-vm-01.yml',
+    }) as HTMLTextAreaElement;
+    fireEvent.change(ta, {
+      target: { value: ta.value.replace('from: 10.50.2.0/24', 'from: stage') },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('from must be an IP or CIDR');
+    expect(screen.getByRole('button', { name: /Commit & Push/ })).toBeDisabled();
+    fireEvent.change(ta, {
+      target: { value: ta.value.replace('from: stage', 'from: 10.50.2.0/25') },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Commit & Push/ }));
+    expect(screen.getByRole('status')).toHaveTextContent('Ansible applies it to obs-vm-01');
+  });
+
+  it('offers the platform-jobs chart in prod only', () => {
+    render(<ConfigEditor />);
+    fireEvent.click(screen.getByRole('tab', { name: /GitOps/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Values app' }), {
+      target: { value: 'platform-jobs' },
+    });
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Edit apps/platform-jobs/prod/values.yaml',
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toContain('bucket-quota-monitor');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Values environment' }), {
+      target: { value: 'stage' },
+    });
+    expect(screen.queryByRole('option', { name: 'platform-jobs' })).toBeNull();
+  });
+});

@@ -8,9 +8,55 @@ import type { EnvId, MetricSnapshot, Workload, WorkloadName, World } from '../wo
 import { canReach, servingPods } from '../controllers/kube';
 import { advanceTables, dbLatencyMs, deadRatio, QUERIES_PER_REQUEST } from './data';
 import { computeEdge } from './edge';
-import { advanceSeries, effectiveRetentionDays, MAX_SERIES, tsdbSizeGb } from './obs';
+import { bucketGb } from '../controllers/jobs';
+import { OBS_VM, ufwAllows } from '../world/opsConfig';
+import {
+  advanceSeries,
+  effectiveRetentionDays,
+  MAX_SERIES,
+  OTLP_PORT,
+  samplingDistortion,
+  sloQuerySec,
+  tsdbSizeGb,
+} from './obs';
 import { originP99Ms, s3FetchMs, timeoutFraction, traefikLatencyMs } from './origin';
 import { budgetConsumedPerTick, burnRate } from './slo';
+
+/** Share of serving pods whose credential an external provider rejects (stale Secret values). */
+export function credentialFailShare(w: World, env: EnvId, wl: Workload): number {
+  const checks = Object.values(w.external).filter(
+    (x) =>
+      x.env === env && wl.secretRefs.some((r) => r.secretName === x.secretName && r.key === x.key),
+  );
+  if (checks.length === 0) return 0;
+  const pods = servingPods(wl);
+  if (pods.length === 0) return 0;
+  const bad = pods.filter((p) =>
+    checks.some((x) => p.secretValues[`${x.secretName}/${x.key}`] !== x.accepts),
+  ).length;
+  return bad / pods.length;
+}
+
+/** Environments whose nodes cannot reach the Obs-VM collector on the OTLP port. */
+export function blockedExportEnvs(w: World): EnvId[] {
+  const vm = w.vms[OBS_VM];
+  if (!vm) return [];
+  return ENVS.filter(
+    (env) => !w.clusters[env].nodes.some((n) => ufwAllows(vm.ufw, OTLP_PORT, n.ip)),
+  );
+}
+
+/** GiB of block storage nobody uses: unmounted PVCs, Released PVs, and unattached volumes. */
+export function orphanGi(w: World): number {
+  let gi = 0;
+  for (const c of Object.values(w.clusters)) {
+    for (const pvc of c.pvcs) if (pvc.usedBy === null) gi += pvc.capacityGi;
+    for (const pv of c.pvs) if (pv.status === 'Released') gi += pv.capacityGi;
+  }
+  for (const v of Object.values(w.volumes))
+    if (v.state === 'available' && v.pv === null) gi += v.sizeGi;
+  return gi;
+}
 
 /** Background work in non-prod is a fraction of prod. */
 const BACKGROUND_SCALE: Record<EnvId, number> = { dev: 0.05, stage: 0.25, prod: 1 };
@@ -55,9 +101,23 @@ export function emptyMetrics(tick = 0): MetricSnapshot {
     },
     env: { dev: { ...env }, stage: { ...env }, prod: { ...env } },
     services: { dev: services(), stage: services(), prod: services() },
-    slo: { target: 0.999, errorRatePct: 0, burnRate: 0, budgetRemainingPct: 100 },
+    slo: {
+      target: 0.999,
+      errorRatePct: 0,
+      burnRate: 0,
+      budgetRemainingPct: 100,
+      reportedBudgetPct: 100,
+    },
     data: { dbLatencyMs: 0, maxDeadRatio: 0, pgConnections: 0 },
-    obs: { series: 0, retentionDays: 0, tsdbSizeGb: 0, obsMemPct: 0 },
+    obs: {
+      series: 0,
+      retentionDays: 0,
+      tsdbSizeGb: 0,
+      obsMemPct: 0,
+      sloQuerySec: 0,
+      blockedExportEnvs: [],
+    },
+    storage: { backupsGb: 0, noncurrentGb: 0, orphanGi: 0 },
     egressErrorRps: 0,
   };
 }
@@ -105,6 +165,7 @@ export function serviceErrorRates(w: World, env: EnvId): Record<WorkloadName, nu
           servingPods(c.workloads[dep.service]).length > 0;
         e += dep.share * (reachable ? rate(dep.service) : 1);
       }
+      e += credentialFailShare(w, env, wl);
       if (wl.profile.needsEgress && !w.network.natAttached && env !== 'dev') e = 1;
     }
     visiting.delete(name);
@@ -137,7 +198,15 @@ export function metricsStage(w: World, ctx: TickContext): void {
     series: prom.series,
     retentionDays: effectiveRetentionDays(prom),
     tsdbSizeGb: tsdbSizeGb(prom),
-    obsMemPct: 35 + (prom.series / MAX_SERIES) * 55,
+    obsMemPct: 35 + (Math.min(prom.series, MAX_SERIES) / MAX_SERIES) * 55,
+    sloQuerySec: sloQuerySec(prom.series),
+    blockedExportEnvs: blockedExportEnvs(w),
+  };
+  const backups = bucketGb(w.data.s3['pulsegrid-backups']);
+  m.storage = {
+    backupsGb: backups.current + backups.noncurrent,
+    noncurrentGb: backups.noncurrent,
+    orphanGi: orphanGi(w),
   };
 
   const edge = computeEdge(w.edge, w.traffic);
@@ -255,6 +324,15 @@ export function metricsStage(w: World, ctx: TickContext): void {
     errorRatePct: errorRate * 100,
     burnRate: burnRate(errorRate, w.slo.target),
     budgetRemainingPct: Math.max(-50, (1 - w.slo.budgetConsumed) * 100),
+    reportedBudgetPct: Math.max(
+      -200,
+      Math.min(
+        100,
+        (1 -
+          w.slo.budgetConsumed * samplingDistortion(w.obs.samplingBaseline, w.obs.otel.keepPct)) *
+          100,
+      ),
+    ),
   };
   w.metrics = m;
 }

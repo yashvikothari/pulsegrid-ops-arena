@@ -3,7 +3,9 @@
  */
 import { produce } from 'immer';
 import { argocdStage, refreshAppHealth } from '../controllers/argocd';
+import { cronJobsStage } from '../controllers/jobs';
 import { kubeStage } from '../controllers/kubeStage';
+import { vmStage } from '../controllers/vm';
 import { rolloutsStage } from '../controllers/rollouts';
 import { faultsStage } from '../faults/registry';
 import { metricsStage } from '../metrics';
@@ -23,6 +25,13 @@ export const TICK_STAGES: readonly Stage[] = [
   { name: 'argocd', run: (w) => argocdStage(w) },
   { name: 'rollouts', run: (w) => rolloutsStage(w) },
   { name: 'kube', run: kubeStage },
+  {
+    name: 'jobs',
+    run: (w) => {
+      cronJobsStage(w);
+      vmStage(w);
+    },
+  },
   { name: 'metrics', run: metricsStage },
   { name: 'mission', run: (w) => missionStage(w) },
   {

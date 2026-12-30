@@ -329,6 +329,21 @@ The app has four top-level modes:
 
 ---
 
+## Requirement 23: Phase 2 missions and drills
+
+**User story:** As a learner who finished Missions 1–3, I want incidents about storage cost, zero-trust database access, observability retention, and configuration drift, so that I practice the day-2 problems that cause the most toil.
+
+**Acceptance criteria**
+
+1. THE app SHALL add Missions 4–7 using the existing mission schema, each with 3-tier hints per objective, Hardcore support, diagnostic credits, live objectives, a root-cause checkpoint, and a postmortem:
+   - **Mission 4, Phantom Storage Bill**: `bucket-quota-monitor` CronJob Degraded in ArgoCD because listing a versioned bucket times out; the backup bucket grows although `backup-retention` runs (delete markers, noncurrent versions); five orphaned PVCs (Retain and Delete) after a v1 to v2 rename. Win: lifecycle expiration for noncurrent versions, a passing monitor run, and safe removal of unused claims, PVs, and volumes.
+   - **Mission 5, Zero-Trust Bloat Hunt**: direct port 5432 is blocked. Win: `tsh login` plus `tsh proxy db`, read-only `pg_stat_user_tables` and `pg_stat_user_indexes` on pg-dev and pg-prod, fix dev bloat (autovacuum back on, plain VACUUM), and set OpenSearch replicas to 0 on the single node.
+   - **Mission 6, Missing 30-Day SLO**: 80GB TSDB size cap reached in about 25 days by two high-cardinality histograms, and a `sampling_baseline` recording rule (0.5) that does not match the gateway's 10% tail sampling. Win: drop the histogram series at scrape time and align the rule, applied through the Ansible reconcile.
+   - **Mission 7, Drift & Secret Audit**: a hand-made UFW rule reverted by the hourly `reconcile.sh`, a plaintext webhook URL in Helm values, and a rotated token that needs a Secret patch plus a rollout restart. Win: patch and restart, move the webhook to a Secret reference in git, and commit the firewall rule to the Ansible host vars.
+2. THE replay suite SHALL prove every solution reaches rank S within par and every listed trap is flagged.
+3. THE app SHALL add 5 Request Flow Tracer, 5 Blast Radius, and 4 Guided Command drills for these concepts (totals 10, 15, 12).
+4. THE initial JS bundle SHALL stay under 400 KB gzip and a tick with every fault active SHALL stay under 8 ms.
+
 ## Appendix A: Lab concepts (minimum set)
 
 **Pillar 1: Edge & Networking**

@@ -577,6 +577,14 @@ export const edgeConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['tracer.otlp-pipeline'], missions: [] },
+    links: {
+      drills: [
+        'tracer.otlp-pipeline',
+        'cmd.reconcile-log',
+        'tracer.ansible-reconcile',
+        'blast.ufw-manual-edit',
+      ],
+      missions: ['m7-drift-audit'],
+    },
   },
 ];

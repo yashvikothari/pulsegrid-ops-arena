@@ -1,6 +1,7 @@
 /** `aws s3` / `aws s3api` (task 10.7). */
 import { S3_BUCKETS, type BucketName } from '../../data/network';
 import type { World } from '../../sim/world/types';
+import { bucketGb } from '../../sim/controllers/jobs';
 import { timestamp } from '../format';
 import { flagStr } from '../parse';
 import { fail, lines, muted, out, type CliContext, type CliResult } from '../types';
@@ -38,10 +39,23 @@ function s3(ctx: CliContext): CliResult {
     if (!t) return fail(`Invalid S3 URI: ${target}`);
     if (!isBucket(t.bucket)) return noBucket(t.bucket);
     const objs = current(world, t.bucket).filter(([k]) => k.startsWith(t.key));
-    if (recursive)
+    if (recursive) {
+      const rows = objs.map(([k, o]) => out(`${date(o.tick)} ${String(o.size).padStart(10)} ${k}`));
+      if (p.flags['summarize'] !== true) return { lines: rows };
+      const bytes = objs.reduce((n, [, o]) => n + o.size, 0);
+      const gb = bucketGb(world.data.s3[t.bucket]);
       return {
-        lines: objs.map(([k, o]) => out(`${date(o.tick)} ${String(o.size).padStart(10)} ${k}`)),
+        lines: [
+          ...rows,
+          out(''),
+          out(`Total Objects: ${objs.length}`),
+          out(`   Total Size: ${(bytes / 1e9).toFixed(1)} GiB`),
+          muted(
+            `(ls only counts current versions. Noncurrent versions add ${gb.noncurrent.toFixed(1)} GiB that you still pay for.)`,
+          ),
+        ],
       };
+    }
     const prefixes = new Set<string>();
     const L: string[] = [];
     for (const [k, o] of objs) {
@@ -140,12 +154,94 @@ function s3api(ctx: CliContext): CliResult {
           else Versions.push({ ...item, Size: v.size });
         });
       }
+      const arch = b.archive;
+      const more = arch.noncurrentVersions + arch.deleteMarkers;
       return {
-        lines: lines(
-          JSON.stringify({ Versions, ...(DeleteMarkers.length ? { DeleteMarkers } : {}) }, null, 4),
-        ),
+        lines: [
+          ...lines(
+            JSON.stringify(
+              { Versions, ...(DeleteMarkers.length ? { DeleteMarkers } : {}) },
+              null,
+              4,
+            ),
+          ),
+          ...(more > 0
+            ? [
+                muted(
+                  `NextToken: FAKEpage2 (… ${arch.noncurrentVersions.toLocaleString('en-US')} more noncurrent versions, ${arch.noncurrentGb.toFixed(0)} GB, and ${arch.deleteMarkers.toLocaleString('en-US')} delete markers under pg/wal/ and pg/daily-*; use --max-items to page)`,
+                ),
+              ]
+            : []),
+        ],
       };
     }
+    case 'get-bucket-lifecycle-configuration': {
+      if (!b.lifecycle) {
+        return fail(
+          `An error occurred (NoSuchLifecycleConfiguration) when calling the GetBucketLifecycleConfiguration operation: The lifecycle configuration does not exist`,
+        );
+      }
+      const rule: Record<string, unknown> = {
+        ID: 'expire-old-versions',
+        Filter: { Prefix: '' },
+        Status: 'Enabled',
+      };
+      if (b.lifecycle.noncurrentDays !== null)
+        rule['NoncurrentVersionExpiration'] = { NoncurrentDays: b.lifecycle.noncurrentDays };
+      if (b.lifecycle.expiredObjectDeleteMarker)
+        rule['Expiration'] = { ExpiredObjectDeleteMarker: true };
+      return { lines: lines(JSON.stringify({ Rules: [rule] }, null, 4)) };
+    }
+    case 'put-bucket-lifecycle-configuration': {
+      const raw = flagStr(p, 'lifecycle-configuration');
+      if (!raw)
+        return fail('aws: error: the following arguments are required: --lifecycle-configuration');
+      let doc: unknown;
+      try {
+        doc = JSON.parse(raw.replace(/^file:\/\//, ''));
+      } catch {
+        return fail(
+          "Error parsing parameter '--lifecycle-configuration': Invalid JSON (paste the JSON inline; file:// is not simulated)",
+        );
+      }
+      const rules = (
+        doc as {
+          Rules?: {
+            Status?: string;
+            NoncurrentVersionExpiration?: { NoncurrentDays?: number };
+            Expiration?: { ExpiredObjectDeleteMarker?: boolean; Days?: number };
+          }[];
+        }
+      ).Rules;
+      if (!Array.isArray(rules) || rules.length === 0)
+        return fail('An error occurred (MalformedXML): Rules must contain at least one rule');
+      const enabled = rules.filter((r) => (r.Status ?? 'Enabled') === 'Enabled');
+      if (enabled.some((r) => r.Expiration?.Days !== undefined)) {
+        return fail(
+          'Expiration.Days deletes CURRENT objects (your latest backups). This lab only simulates NoncurrentVersionExpiration and ExpiredObjectDeleteMarker.',
+        );
+      }
+      const days = enabled
+        .map((r) => r.NoncurrentVersionExpiration?.NoncurrentDays)
+        .find((d) => d !== undefined);
+      if (days !== undefined && (!Number.isInteger(days) || days < 1))
+        return fail(
+          'An error occurred (InvalidArgument): NoncurrentDays must be a positive integer',
+        );
+      const marker = enabled.some((r) => r.Expiration?.ExpiredObjectDeleteMarker === true);
+      return {
+        lines: [],
+        actions: [
+          {
+            type: 's3/putLifecycle',
+            bucket,
+            rule: { noncurrentDays: days ?? null, expiredObjectDeleteMarker: marker },
+          },
+        ],
+      };
+    }
+    case 'delete-bucket-lifecycle':
+      return { lines: [], actions: [{ type: 's3/putLifecycle', bucket, rule: null }] };
     case 'delete-object': {
       const key = flagStr(p, 'key');
       if (!key) return fail('aws: error: the following arguments are required: --key');
@@ -168,10 +264,40 @@ function s3api(ctx: CliContext): CliResult {
   return fail(`aws: error: argument operation: Invalid choice: '${op}'`);
 }
 
+function ec2(ctx: CliContext): CliResult {
+  const { world, args: p } = ctx;
+  const op = p.positionals[1];
+  if (op === 'describe-volumes') {
+    const onlyAvailable = /status,Values=available/.test(flagStr(p, 'filters') ?? '');
+    const Volumes = Object.entries(world.volumes)
+      .filter(([, v]) => !onlyAvailable || v.state === 'available')
+      .map(([id, v]) => ({
+        VolumeId: id,
+        Size: v.sizeGi,
+        State: v.state,
+        VolumeType: 'gp3',
+        Tags: [
+          { Key: 'kubernetes.io/created-for/pv/name', Value: v.pv ?? '(pv deleted)' },
+          { Key: 'env', Value: v.env },
+        ],
+      }));
+    return { lines: lines(JSON.stringify({ Volumes }, null, 4)) };
+  }
+  if (op === 'delete-volume') {
+    const id = flagStr(p, 'volume-id');
+    if (!id) return fail('aws: error: the following arguments are required: --volume-id');
+    return { lines: [], actions: [{ type: 'cloud/deleteVolume', volumeId: id }] };
+  }
+  return fail(
+    'usage: aws ec2 (describe-volumes [--filters Name=status,Values=available] | delete-volume --volume-id <id>)',
+  );
+}
+
 export function awsCommand(ctx: CliContext): CliResult {
   const svc = ctx.args.positionals[0];
   if (svc === 's3') return s3(ctx);
   if (svc === 's3api') return s3api(ctx);
+  if (svc === 'ec2') return ec2(ctx);
   if (svc === 'sts' && ctx.args.positionals[1] === 'get-caller-identity') {
     return {
       lines: lines(
@@ -187,5 +313,5 @@ export function awsCommand(ctx: CliContext): CliResult {
       ),
     };
   }
-  return fail('usage: aws (s3|s3api) ... (only S3 is simulated)');
+  return fail('usage: aws (s3|s3api|ec2) ... (only S3 and EBS volumes are simulated)');
 }

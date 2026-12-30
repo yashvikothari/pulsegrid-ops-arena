@@ -142,7 +142,15 @@ export const obsConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['blast.cardinality-retention'], missions: [] },
+    links: {
+      drills: [
+        'blast.cardinality-retention',
+        'cmd.tsdb-status',
+        'tracer.prometheus-ingest',
+        'blast.tsdb-size-cap',
+      ],
+      missions: ['m6-missing-slo'],
+    },
   },
   {
     id: 'obs.tail-sampling',
@@ -213,7 +221,7 @@ export const obsConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['tracer.otlp-pipeline'], missions: [] },
+    links: { drills: ['tracer.otlp-pipeline'], missions: ['m6-missing-slo'] },
   },
   {
     id: 'obs.slo-burn',
@@ -286,6 +294,6 @@ export const obsConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: [], missions: [] },
+    links: { drills: [], missions: ['m6-missing-slo'] },
   },
 ];

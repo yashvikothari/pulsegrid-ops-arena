@@ -10,9 +10,9 @@ describe('ArgoTree (task 11.2, R13)', () => {
   it('filters by environment and shows sync and health badges', async () => {
     const user = userEvent.setup();
     render(<ArgoTree />);
-    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(10);
+    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(11);
     await user.click(screen.getByRole('radio', { name: 'all' }));
-    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(30);
+    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(31);
     expect(screen.getAllByText('Synced').length).toBeGreaterThanOrEqual(30);
   });
 
@@ -46,5 +46,14 @@ describe('ArgoTree (task 11.2, R13)', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /^Sync$/ }));
     expect(useSimStore.getState().world.argo.apps['auth-core-prod']?.sync).toBe('Syncing');
+  });
+
+  it('shows the platform-jobs app as a tree of CronJobs', async () => {
+    const user = userEvent.setup();
+    render(<ArgoTree />);
+    await user.click(screen.getByRole('button', { name: /platform-jobs-prod/ }));
+    const tree = screen.getByRole('tree', { name: 'platform-jobs-prod resources' });
+    expect(within(tree).getByText(/CronJob\/bucket-quota-monitor/)).toBeInTheDocument();
+    expect(screen.getByText('CronJobs')).toBeInTheDocument();
   });
 });

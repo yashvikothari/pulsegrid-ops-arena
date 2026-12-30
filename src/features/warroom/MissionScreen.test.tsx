@@ -54,10 +54,14 @@ describe('mission list (R20.4)', () => {
       'GitOps selfHeal Rollback Trap',
       'Flannel vs Calico NetworkPolicy Split',
       'CDN 504 Image Storm',
+      'Phantom Storage Bill',
+      'Zero-Trust Bloat Hunt',
+      'Missing 30-Day SLO',
+      'Drift & Secret Audit',
     ]) {
       expect(screen.getByRole('heading', { level: 2, name: t })).toBeInTheDocument();
     }
-    expect(screen.getAllByText('Not completed')).toHaveLength(3);
+    expect(screen.getAllByText('Not completed')).toHaveLength(7);
     expect(screen.queryByText('Coming next')).toBeNull();
   });
 });

@@ -314,7 +314,7 @@ describe('kubectl argo rollouts and argocd', () => {
 
   it('argocd app list/get/diff/history/set/sync/rollback', () => {
     let w = baseWorld();
-    expect(text(w, 'argocd app list').split('\n')).toHaveLength(31);
+    expect(text(w, 'argocd app list').split('\n')).toHaveLength(32);
     expect(text(w, 'argocd app get pulse-api-prod')).toContain(
       'Sync Status:        Synced to main (c58e2d4)',
     );

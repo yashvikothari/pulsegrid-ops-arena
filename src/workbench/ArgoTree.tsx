@@ -18,7 +18,42 @@ function needsAttention(a: ArgoApp): boolean {
   return a.sync !== 'Synced' || a.health !== 'Healthy';
 }
 
+function JobsTree({ world, app }: { world: World; app: ArgoApp }) {
+  const jobs = Object.values(world.clusters[app.env].cronJobs);
+  return (
+    <ul
+      role="tree"
+      aria-label={`${app.name} resources`}
+      className="space-y-1 font-mono text-[11px] text-slate-300"
+    >
+      <li role="treeitem" aria-expanded="true" aria-selected="false">
+        <span className="text-slate-100">Application/{app.name}</span>
+        <ul role="group" className="ml-4 mt-1 space-y-1 border-l border-slate-700 pl-3">
+          {jobs.map((cj) => {
+            const last = cj.runs[cj.runs.length - 1];
+            return (
+              <li
+                key={cj.name}
+                role="treeitem"
+                aria-selected="false"
+                className={last?.status === 'Failed' ? 'text-rose-300' : undefined}
+              >
+                {last?.status === 'Failed' ? '✕' : '●'} CronJob/{cj.name}{' '}
+                <span className="text-slate-400">
+                  {cj.schedule} · last{' '}
+                  {last ? `${last.status} (job ${cj.name}-${last.id})` : 'never'}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </li>
+    </ul>
+  );
+}
+
 function ResourceTree({ world, app }: { world: World; app: ArgoApp }) {
+  if (!app.workload) return <JobsTree world={world} app={app} />;
   const c = world.clusters[app.env];
   const wl = c.workloads[app.workload];
   const np = c.networkPolicies.find((p) => p.podSelector.app === app.workload);
@@ -168,7 +203,8 @@ export function ArgoTree() {
         {apps.length === 0 && <li className="p-3 text-sm text-slate-400">No apps match.</li>}
         {apps.map((a) => {
           const expanded = open === a.name;
-          const wl = world.clusters[a.env].workloads[a.workload];
+          const wl = a.workload ? world.clusters[a.env].workloads[a.workload] : undefined;
+          const jobCount = Object.keys(world.clusters[a.env].cronJobs).length;
           return (
             <li key={a.name}>
               <button
@@ -195,12 +231,21 @@ export function ArgoTree() {
                     <dd className="font-mono text-slate-200">
                       {a.operation?.revision ?? a.syncedRevision}
                     </dd>
-                    <dt className="text-slate-400">Image</dt>
-                    <dd className="font-mono text-slate-200">{wl.tag}</dd>
-                    <dt className="text-slate-400">Replicas</dt>
-                    <dd className="text-slate-200">
-                      {servingPods(wl).length}/{wl.replicas} ready
-                    </dd>
+                    {wl ? (
+                      <>
+                        <dt className="text-slate-400">Image</dt>
+                        <dd className="font-mono text-slate-200">{wl.tag}</dd>
+                        <dt className="text-slate-400">Replicas</dt>
+                        <dd className="text-slate-200">
+                          {servingPods(wl).length}/{wl.replicas} ready
+                        </dd>
+                      </>
+                    ) : (
+                      <>
+                        <dt className="text-slate-400">CronJobs</dt>
+                        <dd className="text-slate-200">{jobCount}</dd>
+                      </>
+                    )}
                     <dt className="text-slate-400">Path</dt>
                     <dd className="truncate font-mono text-slate-200">{a.path}</dd>
                   </dl>

@@ -6,11 +6,17 @@ import { Toggle } from '../components/ui/Toggle';
 import { ENVS, S3_BUCKETS } from '../data/network';
 import { cn } from '../lib/cn';
 import { computeEdge } from '../sim/metrics/edge';
-import { appName } from '../sim/world/baseline';
 import { fileAt, unifiedDiff } from '../sim/world/git';
 import { WORKLOAD_NAMES } from '../sim/world/schema';
 import type { EdgeConfig, EnvId, WafRule, WorkloadName } from '../sim/world/types';
-import { parseValues, valuesPath } from '../sim/world/values';
+import {
+  JOBS_APP,
+  jobsValuesPath,
+  OBS_VM,
+  OPS_FILES,
+  validateRepoFile,
+} from '../sim/world/opsConfig';
+import { valuesPath } from '../sim/world/values';
 import { useSimStore } from '../store/simStore';
 import { useWorkbenchStore } from '../store/workbenchStore';
 
@@ -264,16 +270,23 @@ function EdgeSection() {
   );
 }
 
+type AppChoice = WorkloadName | typeof JOBS_APP;
+
 function GitOpsSection() {
   const [env, setEnv] = useState<EnvId>('prod');
-  const [workload, setWorkload] = useState<WorkloadName>('pulse-api');
-  const path = valuesPath(workload, env);
+  const [workload, setWorkload] = useState<AppChoice>('pulse-api');
+  const [opsPath, setOpsPath] = useState<string>('');
+  const apps: AppChoice[] = env === 'prod' ? [...WORKLOAD_NAMES, JOBS_APP] : [...WORKLOAD_NAMES];
+  const app = apps.includes(workload) ? workload : 'pulse-api';
+  const path = opsPath || (app === JOBS_APP ? jobsValuesPath(env) : valuesPath(app, env));
+  const owner = opsPath ? null : `${app}-${env}`;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <select
           aria-label="Values environment"
           value={env}
+          disabled={!!opsPath}
           onChange={(e) => setEnv(e.target.value as EnvId)}
           className={select}
         >
@@ -283,26 +296,39 @@ function GitOpsSection() {
         </select>
         <select
           aria-label="Values app"
-          value={workload}
-          onChange={(e) => setWorkload(e.target.value as WorkloadName)}
+          value={app}
+          disabled={!!opsPath}
+          onChange={(e) => setWorkload(e.target.value as AppChoice)}
           className={select}
         >
-          {WORKLOAD_NAMES.map((n) => (
+          {apps.map((n) => (
             <option key={n}>{n}</option>
           ))}
         </select>
-        <p className="self-center font-mono text-xs text-slate-400">{path}</p>
+        <select
+          aria-label="Ops file"
+          value={opsPath}
+          onChange={(e) => setOpsPath(e.target.value)}
+          className={select}
+        >
+          <option value="">App values (ArgoCD)</option>
+          {OPS_FILES.map((f) => (
+            <option key={f} value={f}>
+              {f} (Ansible)
+            </option>
+          ))}
+        </select>
+        <p className="self-center break-all font-mono text-xs text-slate-400">{path}</p>
       </div>
-      <ValuesEditor key={path} env={env} workload={workload} />
+      <ValuesEditor key={path} path={path} owner={owner} />
     </div>
   );
 }
 
-function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName }) {
+function ValuesEditor({ path, owner }: { path: string; owner: string | null }) {
   const git = useSimStore((s) => s.world.git);
   const apps = useSimStore((s) => s.world.argo.apps);
   const dispatch = useSimStore((s) => s.dispatch);
-  const path = valuesPath(workload, env);
   const head = fileAt(git, git.remoteHead, path) ?? '';
   const [base, setBase] = useState(head);
   const [text, setText] = useState(head);
@@ -310,6 +336,7 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const dirty = text !== base;
+  const defaultMessage = `chore: update ${path}`;
 
   // Follow origin/main while there are no local edits.
   useEffect(() => {
@@ -319,25 +346,27 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
     }
   }, [head, base, dirty]);
 
-  const parsed = useMemo(() => parseValues(text), [text]);
+  const parsed = useMemo(() => validateRepoFile(path, text), [path, text]);
   const errorLine = parsed.ok ? undefined : parsed.line;
   const diff = useMemo(
     () => (dirty ? unifiedDiff(path, head, text).slice(2) : []),
     [dirty, path, head, text],
   );
   const stale = dirty && head !== base;
-  const app = apps[appName(workload, env)];
+  const app = owner ? apps[owner] : undefined;
   const lineCount = text.split('\n').length;
 
   const commit = () => {
-    const msg = message.trim() || `chore(${workload}): update ${env} values`;
+    const msg = message.trim() || defaultMessage;
     const r = dispatch({ type: 'git/commitAndPush', path, content: text, message: msg });
     if (r.ok) {
       setBase(text);
       setMessage('');
       setResult({
         ok: true,
-        text: `${r.message ?? 'Pushed.'} ArgoCD app ${appName(workload, env)} picks it up now${app?.autoSync ? ' and syncs in about 3 s.' : ' (auto-sync is off: sync it manually).'}`,
+        text: app
+          ? `${r.message ?? 'Pushed.'} ArgoCD app ${app.name} picks it up now${app.autoSync ? ' and syncs in about 3 s.' : ' (auto-sync is off: sync it manually).'}`
+          : `${r.message ?? 'Pushed.'} Ansible applies it to ${OBS_VM} on the next reconcile run (or run it now: tsh ssh ${OBS_VM} -- sudo systemctl start ansible-reconcile).`,
       });
     } else setResult({ ok: false, text: r.error });
   };
@@ -418,7 +447,7 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
         <input
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          placeholder={`chore(${workload}): update ${env} values`}
+          placeholder={defaultMessage}
           aria-label="Commit message"
           className="min-h-11 min-w-0 flex-1 rounded-lg bg-slate-950 px-3 text-sm text-slate-100 ring-1 ring-inset ring-slate-700"
         />

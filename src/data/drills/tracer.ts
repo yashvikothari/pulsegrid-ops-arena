@@ -457,4 +457,555 @@ export const tracerScenarios: TracerScenario[] = [
       },
     },
   },
+  {
+    id: 'tracer.s3-versioned-delete',
+    title: 'Deleting a dump from a versioned bucket',
+    request:
+      'The backup-retention CronJob runs aws s3 rm on pg/daily-0001.dump in pulsegrid-backups because it is older than 7 days. Follow that dump until it is really gone.',
+    variants: [
+      {
+        id: 'main',
+        label: 'Delete path',
+        path: [
+          'retention-job',
+          's3-api',
+          'versioning',
+          'noncurrent-version',
+          'lifecycle',
+          'expired',
+        ],
+      },
+    ],
+    hops: {
+      'retention-job': {
+        label: 'backup-retention CronJob',
+        explain:
+          'The job finds dumps older than 7 days and calls aws s3 rm on each one. It does not know the bucket is versioned.',
+      },
+      's3-api': {
+        label: 'S3 API (DeleteObject via VPC gateway endpoint)',
+        explain:
+          'The DeleteObject call leaves the cluster through the S3 gateway endpoint, a private route inside the VPC.',
+      },
+      versioning: {
+        label: 'Versioning: delete marker',
+        explain:
+          'Versioning is Enabled, so S3 does not remove any bytes. It adds a delete marker on top, and the old dump becomes a noncurrent version.',
+      },
+      'noncurrent-version': {
+        label: 'Noncurrent version',
+        explain:
+          'The dump is hidden from a normal list but still stored and still billed. Every night adds one more, so the version count keeps growing.',
+      },
+      lifecycle: {
+        label: 'Lifecycle rule',
+        explain:
+          'A rule with NoncurrentVersionExpiration (for example 30 days) tells S3 to remove noncurrent versions at that age. ExpiredObjectDeleteMarker cleans up the leftover marker.',
+      },
+      expired: {
+        label: 'Version expired',
+        explain:
+          'S3 permanently deletes the noncurrent version. Only now does storage drop and the version count stop growing.',
+      },
+      nat: {
+        label: 'NAT gateway',
+        explain: 'Carries outbound traffic from private subnets to the internet.',
+      },
+      pvc: {
+        label: 'PersistentVolumeClaim',
+        explain: 'A request for a block volume mounted into a pod.',
+      },
+      'quota-monitor': {
+        label: 'bucket-quota-monitor CronJob',
+        explain: 'Lists every object version to report bucket size.',
+      },
+      restore: {
+        label: 'Archive restore',
+        explain: 'A request to bring an archived object back to a readable storage class.',
+      },
+    },
+    distractors: [
+      {
+        hop: 'nat',
+        feedback:
+          'S3 calls from the cluster use the VPC gateway endpoint, a private route. They never need the NAT gateway.',
+      },
+      {
+        hop: 'pvc',
+        feedback:
+          'The dump lives as an object in S3, not on a volume in the cluster. A PVC plays no part in deleting it.',
+      },
+      {
+        hop: 'quota-monitor',
+        feedback:
+          'bucket-quota-monitor only reads the version list to report size. It deletes nothing, and it is the job that times out once versions pile up.',
+      },
+      {
+        hop: 'restore',
+        feedback:
+          'A restore brings archived data back. Nothing here is archived: the old dump is a normal noncurrent version that is still stored.',
+      },
+    ],
+    wrongOrderFeedback: {
+      's3-api':
+        'Something has to send the delete call first. Start with the job that runs aws s3 rm.',
+      versioning:
+        'Versioning decides what a delete means, but only once the DeleteObject call reaches S3.',
+      'noncurrent-version':
+        'The dump only becomes noncurrent after versioning puts a delete marker on top of it.',
+      lifecycle:
+        'The lifecycle rule acts on noncurrent versions. The dump must become noncurrent first.',
+      expired:
+        'Nothing is removed for real until the lifecycle rule reaches its age limit on the noncurrent version.',
+    },
+    hints: {
+      l1: 'Ask what a delete means on a bucket where versioning is Enabled.',
+      l2: 'With versioning, a delete adds a marker and keeps the old bytes as a noncurrent version. Only a lifecycle rule for noncurrent versions, or a delete of one specific version id, removes them.',
+      l3: {
+        text: 'backup-retention CronJob → S3 API via VPC gateway endpoint → delete marker → noncurrent version (still billed) → lifecycle rule (NoncurrentVersionExpiration) → version expired.',
+        command: 'aws s3api list-object-versions --bucket pulsegrid-backups',
+        why: 'The version list shows each old dump still present behind a delete marker. That is why storage keeps growing until a lifecycle rule expires them.',
+      },
+    },
+  },
+  {
+    id: 'tracer.teleport-db-tunnel',
+    title: 'psql through a Teleport DB tunnel',
+    request:
+      'An engineer wants to run psql against the pg-dev database from a laptop. Direct port 5432 is blocked by the security group.',
+    variants: [
+      {
+        id: 'main',
+        label: 'Tunnel path',
+        path: [
+          'tsh-login',
+          'tsh-proxy-db',
+          'psql',
+          'teleport-proxy',
+          'db-agent',
+          'pgbouncer',
+          'postgres',
+        ],
+      },
+    ],
+    hops: {
+      'tsh-login': {
+        label: 'tsh login (SSO)',
+        explain:
+          'tsh login --proxy=teleport.dev.pulsegrid.sim runs SSO and gives the laptop a short-lived certificate. No database password is stored anywhere.',
+      },
+      'tsh-proxy-db': {
+        label: 'tsh proxy db (local listener)',
+        explain:
+          'tsh proxy db --tunnel --port 15432 pg-dev opens a listener on localhost:15432 that wraps every connection in TLS with the certificate.',
+      },
+      psql: {
+        label: 'psql -h localhost -p 15432',
+        explain:
+          'psql connects to the local listener, not to the database. To psql it looks like a normal local Postgres.',
+      },
+      'teleport-proxy': {
+        label: 'Teleport proxy (198.51.100.50)',
+        explain:
+          'The public Teleport proxy checks the certificate over TLS and forwards the session to the agent that serves pg-dev.',
+      },
+      'db-agent': {
+        label: 'Teleport DB agent (bastion 10.50.0.30)',
+        explain:
+          'The agent on the bastion checks the role, records the session, and is the only host allowed to open connections into the data subnet.',
+      },
+      pgbouncer: {
+        label: 'PgBouncer (10.50.5.10:6432)',
+        explain:
+          'PgBouncer accepts the connection from the agent and hands it a pooled server connection.',
+      },
+      postgres: {
+        label: 'Postgres',
+        explain: 'Postgres runs the query, and the rows travel back along the same chain.',
+      },
+      'direct-pg': {
+        label: 'Direct to 10.50.5.20:5432',
+        explain: 'A raw TCP connection from the laptop to the Postgres port.',
+      },
+      l4: {
+        label: 'L4 load balancer',
+        explain: 'Public entry point for user web and API traffic.',
+      },
+      nat: {
+        label: 'NAT gateway',
+        explain: 'Carries outbound traffic from private subnets to the internet.',
+      },
+      traefik: {
+        label: 'Traefik ingress',
+        explain: 'Routes HTTP requests by Host and path to cluster Services.',
+      },
+    },
+    distractors: [
+      {
+        hop: 'direct-pg',
+        feedback:
+          'The security group blocks port 5432 from laptops. Postgres only accepts traffic that comes from the Teleport DB agent on the bastion.',
+      },
+      {
+        hop: 'l4',
+        feedback:
+          'The L4 LB carries public user traffic to Traefik. Database sessions never use the public web entry point.',
+      },
+      {
+        hop: 'nat',
+        feedback:
+          'The NAT gateway only carries connections that start inside private subnets. It cannot accept an inbound connection from a laptop.',
+      },
+      {
+        hop: 'traefik',
+        feedback:
+          'Traefik routes HTTP by Host and path. A Postgres session is not HTTP, and the database is not behind the cluster ingress.',
+      },
+    ],
+    wrongOrderFeedback: {
+      'tsh-proxy-db':
+        'The local tunnel needs a certificate to present. Run tsh login first to get one.',
+      psql: 'Nothing listens on localhost:15432 until tsh proxy db opens the tunnel.',
+      'teleport-proxy':
+        'The proxy only sees a session once psql connects to the local listener and the tunnel forwards it.',
+      'db-agent':
+        'The agent is reached through the Teleport proxy. The laptop cannot reach the bastion directly.',
+      pgbouncer:
+        'PgBouncer only accepts connections from the DB agent on the bastion, so the agent comes first.',
+      postgres:
+        'Connections reach Postgres through the PgBouncer pool. Nobody connects to it directly.',
+    },
+    hints: {
+      l1: 'psql is pointed at localhost. Ask what is listening there, and what it needed before it could start.',
+      l2: 'Teleport swaps passwords and open ports for short-lived certificates. A local tunnel carries the session to the proxy, and an agent inside the network is the only thing the database trusts.',
+      l3: {
+        text: 'tsh login → tsh proxy db (localhost:15432) → psql → Teleport proxy (198.51.100.50) → DB agent on bastion (10.50.0.30) → PgBouncer (10.50.5.10:6432) → Postgres.',
+        command: 'tsh proxy db --tunnel --port 15432 pg-dev',
+        why: 'This opens the local listener that psql uses. Every hop after it only accepts traffic from the hop before it, so no database port is open to laptops.',
+      },
+    },
+  },
+  {
+    id: 'tracer.prometheus-ingest',
+    title: 'From span to Prometheus block',
+    request:
+      'A pulse-api request produces a span. Follow the latency metric made from it until Prometheus finally deletes it.',
+    variants: [
+      {
+        id: 'main',
+        label: 'Metric path',
+        path: [
+          'sdk',
+          'otel-gateway',
+          'spanmetrics',
+          'gateway-scrape',
+          'relabel',
+          'tsdb-head',
+          'blocks',
+          'retention',
+        ],
+      },
+    ],
+    hops: {
+      sdk: {
+        label: 'pulse-api OTel SDK',
+        explain: 'The SDK records the span and pushes it over OTLP to the gateway.',
+      },
+      'otel-gateway': {
+        label: 'OTel gateway (tail sampling)',
+        explain:
+          'The gateway keeps all error traces and 10% of OK traces, then passes spans on inside its pipeline.',
+      },
+      spanmetrics: {
+        label: 'spanmetrics connector',
+        explain:
+          'The connector turns spans into metrics such as traces_spanmetrics_duration_seconds_bucket. Each bucket and label combination is its own series.',
+      },
+      'gateway-scrape': {
+        label: 'Prometheus scrapes the gateway (:8889)',
+        explain:
+          'The gateway exposes span metrics on its Prometheus exporter port, and Prometheus on obs-vm-01 scrapes them like any other target.',
+      },
+      relabel: {
+        label: 'metric_relabel_configs (drop)',
+        explain:
+          'Drop rules in ops/obs-vm/prometheus.yml remove high-cardinality series before they are stored, so they never cost disk.',
+      },
+      'tsdb-head': {
+        label: 'TSDB head (memory + WAL)',
+        explain:
+          'Kept samples land in the in-memory head block and the write-ahead log. Recent queries read from here.',
+      },
+      blocks: {
+        label: 'Compacted blocks on disk',
+        explain:
+          'Every couple of hours the head is cut into a block on disk, and small blocks are compacted into bigger ones.',
+      },
+      retention: {
+        label: 'Retention (size cap)',
+        explain:
+          'With 180d and 80GB caps, the cap hit first wins. Heavy histograms fill 80GB in about 25 days, so the oldest block is deleted then.',
+      },
+      loki: { label: 'Loki', explain: 'Stores log lines indexed by labels.' },
+      grafana: { label: 'Grafana', explain: 'Draws dashboards by querying the stores.' },
+      'tempo-metrics': {
+        label: 'Tempo as metrics store',
+        explain: 'Tempo used to hold metric samples.',
+      },
+      'remote-write': {
+        label: 'Prometheus remote-write receiver',
+        explain: 'An endpoint where senders push samples to Prometheus.',
+      },
+    },
+    distractors: [
+      {
+        hop: 'loki',
+        feedback: 'Loki stores logs. Span metrics are numeric time series and go to Prometheus.',
+      },
+      {
+        hop: 'grafana',
+        feedback:
+          'Grafana only reads from the stores at query time. It is never in the write path and stores no samples.',
+      },
+      {
+        hop: 'tempo-metrics',
+        feedback:
+          'Tempo stores the traces themselves. The metrics built from spans are sent to Prometheus, which is the metrics store.',
+      },
+      {
+        hop: 'remote-write',
+        feedback:
+          'In PulseGrid the span metrics are scraped from the gateway, not pushed. That matters: metric_relabel_configs only run on scraped samples, so the drop rules would not touch remote-written data.',
+      },
+    ],
+    wrongOrderFeedback: {
+      'otel-gateway': 'The span starts in the app. The SDK has to export it to the gateway first.',
+      spanmetrics:
+        'The connector runs inside the gateway pipeline, so the span must reach the gateway first.',
+      'gateway-scrape':
+        'There is nothing to scrape until the spanmetrics connector builds a metric from the span.',
+      relabel:
+        'Drop rules run on each scrape result, so Prometheus has to scrape the gateway first.',
+      'tsdb-head': 'Samples pass the drop rules before they are stored in the head block.',
+      blocks: 'Blocks on disk are cut from the head block. Samples land in the head first.',
+      retention: 'Retention deletes whole blocks on disk, so the data must be compacted first.',
+    },
+    hints: {
+      l1: 'Spans and metrics are different signals. Find where a span is turned into a metric.',
+      l2: 'The gateway builds metrics from spans and exposes them for Prometheus to scrape. Prometheus can drop series before storage, keeps the rest in a head block, cuts blocks to disk, and deletes the oldest block when a retention cap is reached.',
+      l3: {
+        text: 'OTel SDK → OTel gateway (tail sampling) → spanmetrics connector → Prometheus scrapes the gateway → metric_relabel_configs (drop) → TSDB head → compacted blocks → retention (size cap).',
+        command: 'tsh ssh obs-vm-01 -- curl -s localhost:9090/api/v1/status/tsdb',
+        why: 'The TSDB status lists the metrics with the most series. Those are the ones to drop before they reach the head, so the size cap stops cutting history short.',
+      },
+    },
+  },
+  {
+    id: 'tracer.ansible-reconcile',
+    title: 'Firewall change through Ansible reconcile',
+    request:
+      'Stage services need to send OTLP from 10.50.2.0/24 to port 4317 on obs-vm-01. An engineer makes the change the durable way.',
+    variants: [
+      {
+        id: 'main',
+        label: 'Reconcile path',
+        path: [
+          'commit',
+          'git-push',
+          'systemd-timer',
+          'reconcile-pull',
+          'ansible-playbook',
+          'ufw-reload',
+          'stage-otlp',
+        ],
+      },
+    ],
+    hops: {
+      commit: {
+        label: 'Commit ufw_rules',
+        explain:
+          'The engineer adds a rule for 10.50.2.0/24 to port 4317 under ufw_rules in ops/ansible/host_vars/obs-vm-01.yml. Git now holds the desired firewall.',
+      },
+      'git-push': {
+        label: 'git push to pulsegrid/gitops',
+        explain: 'The push makes the change visible to anything that pulls the repo.',
+      },
+      'systemd-timer': {
+        label: 'ansible-reconcile timer',
+        explain:
+          'The systemd timer on obs-vm-01 fires every hour and starts /opt/ops/reconcile.sh.',
+      },
+      'reconcile-pull': {
+        label: 'reconcile.sh pulls the repo',
+        explain:
+          'The script pulls pulsegrid/gitops, so the VM works from the same commit everyone else sees.',
+      },
+      'ansible-playbook': {
+        label: 'ansible-playbook (UFW role)',
+        explain:
+          'Ansible reads host_vars/obs-vm-01.yml and renders the UFW role. Rules not in git are removed, and rules in git are added.',
+      },
+      'ufw-reload': {
+        label: 'UFW reloaded on obs-vm-01',
+        explain:
+          'UFW reloads with the rendered rules, which now include port 4317 for the stage subnet.',
+      },
+      'stage-otlp': {
+        label: 'Stage OTLP accepted',
+        explain:
+          'Senders in 10.50.2.0/24 can now reach port 4317, and the next reconcile keeps the rule because it is in git.',
+      },
+      argocd: {
+        label: 'ArgoCD sync',
+        explain: 'Syncs Kubernetes manifests from Git into the clusters.',
+      },
+      kubectl: {
+        label: 'kubectl apply',
+        explain: 'Sends manifests to a Kubernetes API server.',
+      },
+      'sg-console': {
+        label: 'Cloud security group console',
+        explain: 'A web console for editing cloud firewall rules by hand.',
+      },
+    },
+    distractors: [
+      {
+        hop: 'argocd',
+        feedback:
+          'ArgoCD manages Kubernetes objects in the clusters. obs-vm-01 is a VM, and its config is applied by the Ansible reconcile timer.',
+      },
+      {
+        hop: 'kubectl',
+        feedback:
+          'kubectl talks to a Kubernetes API server. UFW on a VM is not a Kubernetes object, so kubectl cannot change it.',
+      },
+      {
+        hop: 'sg-console',
+        feedback:
+          'The blocked port is in UFW on the host, not in the cloud security group. A hand edit in a console is also not in git, so nobody can review or repeat it.',
+      },
+    ],
+    wrongOrderFeedback: {
+      'git-push': 'There is nothing to push yet. The rule has to be committed first.',
+      'systemd-timer':
+        'The timer can fire at any time, but it only applies what is in the repo. Push first.',
+      'reconcile-pull': 'reconcile.sh only runs when the systemd timer starts it.',
+      'ansible-playbook':
+        'Ansible applies the files that reconcile.sh just pulled. The pull comes first.',
+      'ufw-reload': 'UFW is reloaded by the playbook once it has rendered the new rules.',
+      'stage-otlp': 'Stage traffic is still dropped until UFW reloads with the new rule.',
+    },
+    hints: {
+      l1: 'Ask what owns the firewall on obs-vm-01 and how often it runs.',
+      l2: 'The VM is reconciled from git every hour. Whatever is in host_vars wins, and anything else is reset. So the change has to start as a commit.',
+      l3: {
+        text: 'Commit ufw_rules → git push → ansible-reconcile timer → reconcile.sh pulls pulsegrid/gitops → ansible-playbook renders UFW → UFW reloaded → stage OTLP accepted.',
+        command: 'tsh ssh obs-vm-01 -- systemctl status ansible-reconcile',
+        why: 'The timer status shows the last and next runs. The next run applies whatever git says, which is why the rule must be in git.',
+      },
+    },
+  },
+  {
+    id: 'tracer.secret-rotation',
+    title: 'Rotating the notify-webhook token',
+    request:
+      'The push provider rotates the notify-webhook token. Follow the new token until notify-svc calls succeed again.',
+    variants: [
+      {
+        id: 'main',
+        label: 'Rotation path',
+        path: [
+          'provider-rotate',
+          'kubectl-patch',
+          'api-etcd',
+          'pods-unchanged',
+          'rollout-restart',
+          'new-pods',
+          'provider-accepts',
+        ],
+      },
+    ],
+    hops: {
+      'provider-rotate': {
+        label: 'Provider rotates token',
+        explain:
+          'The provider issues a new token and stops accepting the old one. notify-svc calls start failing with 401.',
+      },
+      'kubectl-patch': {
+        label: 'kubectl patch secret notify-webhook',
+        explain:
+          'The engineer writes the new token into the Secret. The Secret is managed outside git, so this is the place to change it.',
+      },
+      'api-etcd': {
+        label: 'API server stores Secret (etcd)',
+        explain: 'The API server saves the new value in etcd. Any new reader gets the new token.',
+      },
+      'pods-unchanged': {
+        label: 'Running pods unchanged',
+        explain:
+          'notify-svc reads the token as an environment variable when the container starts. Running pods keep the old value, so calls still fail.',
+      },
+      'rollout-restart': {
+        label: 'kubectl rollout restart deploy/notify-svc',
+        explain:
+          'The restart replaces pods one by one, so the service stays up while every pod gets a fresh start.',
+      },
+      'new-pods': {
+        label: 'New pods read new env',
+        explain: 'Each new container starts with the env var built from the current Secret value.',
+      },
+      'provider-accepts': {
+        label: 'Provider accepts calls',
+        explain: 'notify-svc now sends the new token, and the provider accepts it.',
+      },
+      'argocd-sync': {
+        label: 'ArgoCD sync',
+        explain: 'Applies manifests from pulsegrid/gitops to the cluster.',
+      },
+      selfheal: {
+        label: 'selfHeal revert',
+        explain: 'ArgoCD rewrites drifted objects to match Git.',
+      },
+      'configmap-reload': {
+        label: 'ConfigMap reload',
+        explain: 'A sidecar that reloads an app when a mounted ConfigMap changes.',
+      },
+    },
+    distractors: [
+      {
+        hop: 'argocd-sync',
+        feedback:
+          'The notify-webhook Secret is managed outside git. ArgoCD has nothing to sync for it, so a sync does not deliver the new token.',
+      },
+      {
+        hop: 'selfheal',
+        feedback:
+          'selfHeal only reverts objects ArgoCD manages from Git. This Secret is not in git, so selfHeal neither reverts the patch nor applies it.',
+      },
+      {
+        hop: 'configmap-reload',
+        feedback:
+          'The token is in a Secret, not a ConfigMap, and notify-svc reads it from an env var. No file reload can change an env var in a running process.',
+      },
+    ],
+    wrongOrderFeedback: {
+      'kubectl-patch': 'There is no new token to write until the provider rotates it.',
+      'api-etcd': 'The API server only stores a new value after kubectl sends the patch.',
+      'pods-unchanged':
+        'The Secret has to change before you can see that running pods ignore it. Store the new value first.',
+      'rollout-restart':
+        'Restarting before the Secret is updated would start pods with the old token again.',
+      'new-pods': 'New pods only appear after the rollout restart replaces the old ones.',
+      'provider-accepts': 'Only pods started after the patch send the new token.',
+    },
+    hints: {
+      l1: 'Ask when notify-svc reads the token: once at start, or on every call?',
+      l2: 'Environment variables are copied into a process when it starts. Changing the Secret later does not touch processes that are already running, so they need a restart.',
+      l3: {
+        text: 'Provider rotates → kubectl patch secret → API server stores in etcd → running pods unchanged → kubectl rollout restart → new pods read new env → provider accepts.',
+        command: 'kubectl --context=prod rollout restart deploy/notify-svc',
+        why: 'The restart creates new containers, and new containers read the env var from the updated Secret.',
+      },
+    },
+  },
 ];

@@ -13,7 +13,7 @@ There is no backend. All state lives in browser memory and localStorage, and eve
 IP, and credential is synthetic (`pulsegrid.sim`, `10.50.0.0/21`, RFC 5737 public ranges).
 See [`.kiro/steering/project-rules.md`](.kiro/steering/project-rules.md).
 
-All four modes are playable: 27 Lab concepts across 5 pillars, 23 drills, 3 War-Room missions,
+All four modes are playable: 27 Lab concepts across 5 pillars, 37 drills, 7 War-Room missions,
 and a Chaos Sandbox with 6 faults. The spec lives in
 [`.kiro/specs/pulsegrid-ops-arena/`](.kiro/specs/pulsegrid-ops-arena/).
 
@@ -100,6 +100,13 @@ it to the registry in `src/data/missions/index.ts`. A mission has:
 - `antiPatterns`: `detect(log, w)` over the learner's own actions.
 - A 4-option `checkpoint`, `postmortem` text, optional `creditActions`, and a `solutionScript`
   (CLI lines, `tick N`, or `ui:{json action}`).
+
+Besides Deployments and Rollouts, the simulator models CronJobs (the `platform-jobs` chart at
+`apps/platform-jobs/prod/values.yaml`), Secrets read at container start, PVs and cloud volumes,
+S3 lifecycle rules, per-database Postgres stats behind Teleport tunnels, and the Obs-VM. Obs-VM
+files under `ops/` are applied by a simulated Ansible reconcile loop (`tsh ssh obs-vm-01 -- sudo
+systemctl start ansible-reconcile` runs it now), not by ArgoCD. Use `systemCommit` in `setup` to
+put any of these files in a broken state.
 
 `tests/missions.replay.test.ts` replays every solution script and requires rank S within par, so
 a new mission is not done until its script wins cleanly.

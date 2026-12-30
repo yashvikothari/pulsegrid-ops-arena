@@ -3,6 +3,13 @@ import { baselineValues } from '../../sim/world/baseline';
 import { systemCommit } from '../../sim/world/gitOps';
 import type { World } from '../../sim/world/types';
 import { renderValues, valuesPath } from '../../sim/world/values';
+import { reconcileVm } from '../../sim/controllers/vm';
+import {
+  ANSIBLE_HOST_VARS_PATH,
+  BASELINE_UFW,
+  OBS_VM,
+  renderHostVars,
+} from '../../sim/world/opsConfig';
 import type { CommandDrill } from '../../types/content';
 
 const API_CURL = 'https://pulsegrid.sim/imgproxy/w_640/hero.jpg';
@@ -374,6 +381,197 @@ export const commandDrills: CommandDrill<World>[] = [
         text: 'Inspect the Rollout.',
         command: 'kubectl argo rollouts get rollout pulse-api --context=prod',
         why: 'It shows the phase, the pause reason, and both ReplicaSets.',
+      },
+    },
+  },
+  {
+    id: 'cmd.s3-lifecycle',
+    title: 'Do old backup versions ever expire?',
+    goal: 'pulsegrid-backups is versioned and keeps growing. Check which lifecycle rules the bucket has.',
+    context: 'prod',
+    accepted: ['aws s3api get-bucket-lifecycle-configuration --bucket pulsegrid-backups'],
+    chips: [
+      'aws s3 ls s3://pulsegrid-backups/ --recursive --summarize',
+      'aws s3api get-bucket-versioning --bucket pulsegrid-backups',
+      'aws s3api get-bucket-lifecycle-configuration --bucket pulsegrid-backups',
+    ],
+    wrong: [
+      {
+        command: 'aws s3 ls s3://pulsegrid-backups/ --recursive --summarize',
+        why: 'ls only counts current versions, so it hides exactly the data that is growing.',
+      },
+      {
+        command: 'aws s3api get-bucket-versioning --bucket pulsegrid-backups',
+        why: 'That confirms versioning is Enabled, which explains why deletes keep data, but not whether anything ever expires it.',
+      },
+    ],
+    readOutput:
+      'The only rule is Expiration.ExpiredObjectDeleteMarker. There is no NoncurrentVersionExpiration, so every version made noncurrent by a delete is kept, and billed, forever.',
+    world: {
+      setup(w) {
+        w.data.s3['pulsegrid-backups'].lifecycle = {
+          noncurrentDays: null,
+          expiredObjectDeleteMarker: true,
+        };
+        w.data.s3['pulsegrid-backups'].archive = {
+          noncurrentVersions: 900_000,
+          noncurrentGb: 1_900,
+          deleteMarkers: 300_000,
+        };
+      },
+    },
+    hints: {
+      l1: 'Deletes on a versioned bucket do not free space. Something else has to.',
+      l2: 'Lifecycle rules run inside S3. NoncurrentVersionExpiration removes old versions after N days; ExpiredObjectDeleteMarker only cleans up markers with nothing left behind them.',
+      l3: {
+        text: 'Read the lifecycle configuration.',
+        command: 'aws s3api get-bucket-lifecycle-configuration --bucket pulsegrid-backups',
+        why: 'It lists every rule, so you can see whether noncurrent versions are ever expired.',
+      },
+    },
+  },
+  {
+    id: 'cmd.teleport-tunnel',
+    title: 'Open a database tunnel',
+    goal: 'You are logged in to Teleport. Open local port 15432 so a desktop SQL client (or psql -h localhost) can reach pg-dev.',
+    context: 'prod',
+    accepted: ['tsh proxy db --tunnel --port 15432 pg-dev'],
+    chips: [
+      'psql -h 10.50.5.20 -p 5432 -c "SELECT 1"',
+      'tsh db login pg-dev',
+      'tsh proxy db --tunnel --port 15432 pg-dev',
+    ],
+    wrong: [
+      {
+        command: 'psql -h 10.50.5.20 -p 5432 -c "SELECT 1"',
+        why: 'The security group only lets the Teleport DB agent on the bastion reach Postgres. A laptop connection to 5432 times out by design.',
+      },
+      {
+        command: 'tsh db login pg-dev',
+        why: 'db login fetches a database certificate for tsh, but it opens no local port for other clients to use.',
+      },
+    ],
+    readOutput:
+      'The output says the tunnel listens on localhost:15432. Traffic goes over TLS with your short-lived certificate to the Teleport proxy, then to the DB agent on the bastion, then PgBouncer. No password is involved.',
+    world: {
+      setup(w) {
+        w.session.tshLoggedIn = true;
+        w.session.tshExpiresTick = w.tick + 360;
+      },
+    },
+    hints: {
+      l1: 'The client needs a local address. Which tsh command creates one?',
+      l2: 'Teleport can run a local listener that forwards to a database through its proxy, adding your certificate on the way.',
+      l3: {
+        text: 'Start an authenticated tunnel.',
+        command: 'tsh proxy db --tunnel --port 15432 pg-dev',
+        why: '--tunnel makes tsh handle TLS and the certificate, so the client only sees localhost.',
+      },
+    },
+  },
+  {
+    id: 'cmd.tsdb-status',
+    title: 'Which metrics own the series?',
+    goal: 'Prometheus on obs-vm-01 keeps far fewer days than its 180d setting. Find which metric names hold the most series.',
+    context: 'prod',
+    accepted: [
+      'tsh ssh obs-vm-01 -- curl -s localhost:9090/api/v1/status/tsdb',
+      'tsh ssh obs-vm-01 -- curl localhost:9090/api/v1/status/tsdb',
+      'tsh ssh obs-vm-01 -- curl -s http://localhost:9090/api/v1/status/tsdb',
+    ],
+    chips: [
+      'docker inspect prometheus',
+      'docker logs prometheus --tail 20',
+      'tsh ssh obs-vm-01 -- curl -s localhost:9090/api/v1/status/tsdb',
+    ],
+    wrong: [
+      {
+        command: 'docker inspect prometheus',
+        why: 'inspect shows the retention flags, which you already know. It says nothing about which metrics fill the disk.',
+      },
+      {
+        command: 'docker logs prometheus --tail 20',
+        why: 'The logs say the size limit deleted blocks, but not which metric names caused it.',
+      },
+    ],
+    readOutput:
+      'seriesCountByMetricName is sorted by series. apiserver_request_duration_seconds_bucket and traces_spanmetrics_duration_seconds_bucket hold most of the 2.1 million series, so they fill the 80GB cap in about 25 days.',
+    world: {
+      setup(w) {
+        w.session.tshLoggedIn = true;
+        w.session.tshExpiresTick = w.tick + 360;
+        const p = w.obs.prometheus;
+        p.sizeCapGb = 80;
+        p.timeCapDays = 180;
+        p.families = [
+          { name: 'apiserver_request_duration_seconds_bucket', series: 1_200_000 },
+          { name: 'traces_spanmetrics_duration_seconds_bucket', series: 750_000 },
+        ];
+        p.series = p.baselineSeries + 1_950_000;
+      },
+    },
+    hints: {
+      l1: 'Prometheus can report its own index statistics over HTTP.',
+      l2: 'Disk use per day grows with series count. The TSDB status API shows series per metric name.',
+      l3: {
+        text: 'Query the TSDB status API on the VM.',
+        command: 'tsh ssh obs-vm-01 -- curl -s localhost:9090/api/v1/status/tsdb',
+        why: 'The top entries are the ones to drop or reduce.',
+      },
+    },
+  },
+  {
+    id: 'cmd.reconcile-log',
+    title: 'Who removed my firewall rule?',
+    goal: 'You added a UFW rule on obs-vm-01 by hand an hour ago and it is gone. Find what removed it.',
+    context: 'prod',
+    accepted: [
+      'tsh ssh obs-vm-01 -- tail -n 20 /var/log/ansible/reconcile.log',
+      'tsh ssh obs-vm-01 -- tail /var/log/ansible/reconcile.log',
+      'tsh ssh obs-vm-01 -- cat /var/log/ansible/reconcile.log',
+    ],
+    chips: [
+      'tsh ssh obs-vm-01 -- sudo ufw status',
+      'tsh ssh obs-vm-01 -- systemctl status ansible-reconcile',
+      'tsh ssh obs-vm-01 -- tail -n 20 /var/log/ansible/reconcile.log',
+    ],
+    wrong: [
+      {
+        command: 'tsh ssh obs-vm-01 -- sudo ufw status',
+        why: 'That confirms the rule is gone, not what removed it.',
+      },
+      {
+        command: 'tsh ssh obs-vm-01 -- systemctl status ansible-reconcile',
+        why: 'Close: it shows the reconcile timer ran recently. The log shows what that run changed.',
+      },
+    ],
+    readOutput:
+      'The ufw task line says "ufw reset to 5 rule(s) from git; removed rules not in git: 4317/tcp from 10.50.2.0/24". The reconcile loop makes the VM match git, so the rule has to be committed to ops/ansible/host_vars/obs-vm-01.yml.',
+    world: {
+      setup(w) {
+        w.session.tshLoggedIn = true;
+        w.session.tshExpiresTick = w.tick + 360;
+        // git never had the stage rule; it was added by hand on the host, then reconcile ran.
+        systemCommit(
+          w,
+          {
+            [ANSIBLE_HOST_VARS_PATH]: renderHostVars(
+              BASELINE_UFW.filter((r) => r.from !== '10.50.2.0/24'),
+            ),
+          },
+          'chore(ansible): tidy obs-vm-01 ufw rules',
+        );
+        reconcileVm(w, OBS_VM);
+      },
+      ticks: 1,
+    },
+    hints: {
+      l1: 'Something on that host runs on a schedule and changes UFW.',
+      l2: 'Configuration management converges the host to git. Its log records every change it makes, including rules it removes.',
+      l3: {
+        text: 'Read the end of the reconcile log.',
+        command: 'tsh ssh obs-vm-01 -- tail -n 20 /var/log/ansible/reconcile.log',
+        why: 'The ufw task lists the hand-made rules it removed.',
       },
     },
   },

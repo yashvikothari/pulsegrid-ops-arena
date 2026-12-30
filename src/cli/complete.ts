@@ -23,6 +23,9 @@ type ArgKind =
   | 'host'
   | 'url'
   | 'command'
+  | 'logTarget'
+  | 'sshHost'
+  | 'remote'
   | `static:${string}`;
 
 interface CNode {
@@ -44,7 +47,7 @@ export const GRAMMAR: Record<string, CNode> = {
     subs: {
       get: leaf(['resource', 'resourceName'], ['-o', '-l', '-A']),
       describe: leaf(['resource', 'resourceName']),
-      logs: leaf(['pod'], ['--tail=']),
+      logs: leaf(['logTarget'], ['--tail=']),
       top: leaf(['static:pod|node'], ['-l']),
       scale: leaf(['workloadRef'], ['--replicas=']),
       set: { subs: { image: leaf(['workloadRef']) } },
@@ -57,7 +60,8 @@ export const GRAMMAR: Record<string, CNode> = {
         },
       },
       patch: leaf(['workloadRef'], ['--type', '-p']),
-      delete: leaf(['static:pod|netpol', 'resourceName']),
+      delete: leaf(['static:pod|netpol|pvc|pv', 'resourceName']),
+      create: { subs: { job: leaf(undefined, ['--from=cronjob/']) } },
       exec: leaf(['pod']),
       config: {
         subs: { 'get-contexts': {}, 'current-context': {}, 'use-context': leaf(['context']) },
@@ -121,6 +125,8 @@ export const GRAMMAR: Record<string, CNode> = {
       status: {},
       ls: {},
       db: { subs: { ls: {}, login: leaf(['db']), connect: leaf(['db']) } },
+      proxy: { subs: { db: leaf(['db'], ['--tunnel', '--port']) } },
+      ssh: leaf(['sshHost', 'remote']),
     },
   },
   psql: leaf(undefined, ['-c']),
@@ -128,7 +134,7 @@ export const GRAMMAR: Record<string, CNode> = {
     subs: {
       s3: {
         subs: {
-          ls: leaf(['s3url'], ['--recursive']),
+          ls: leaf(['s3url'], ['--recursive', '--summarize']),
           rm: leaf(['s3url'], ['--recursive']),
           cp: leaf(['s3url']),
         },
@@ -139,6 +145,17 @@ export const GRAMMAR: Record<string, CNode> = {
           'put-bucket-versioning': leaf(undefined, ['--bucket', '--versioning-configuration']),
           'list-object-versions': leaf(undefined, ['--bucket', '--prefix']),
           'delete-object': leaf(undefined, ['--bucket', '--key', '--version-id']),
+          'get-bucket-lifecycle-configuration': leaf(undefined, ['--bucket']),
+          'put-bucket-lifecycle-configuration': leaf(undefined, [
+            '--bucket',
+            '--lifecycle-configuration',
+          ]),
+        },
+      },
+      ec2: {
+        subs: {
+          'describe-volumes': leaf(undefined, ['--filters']),
+          'delete-volume': leaf(undefined, ['--volume-id']),
         },
       },
     },
@@ -164,9 +181,13 @@ const RESOURCE_CHOICES = [
   'nodes',
   'netpol',
   'pvc',
+  'pv',
   'pdb',
   'events',
   'rs',
+  'cronjobs',
+  'jobs',
+  'secrets',
 ];
 
 const EXAMPLE_URLS = [
@@ -205,6 +226,12 @@ function dynamic(world: World, kind: ArgKind, env: EnvId, positionals: string[])
       if (type === 'nodes') return c.nodes.map((n) => n.name);
       if (type === 'networkpolicies') return c.networkPolicies.map((n) => n.name);
       if (type === 'services') return wls.map((w) => w.name);
+      if (type === 'persistentvolumeclaims') return c.pvcs.map((x) => x.name);
+      if (type === 'persistentvolumes') return c.pvs.map((x) => x.name);
+      if (type === 'cronjobs') return Object.keys(c.cronJobs);
+      if (type === 'secrets') return Object.keys(c.secrets);
+      if (type === 'jobs')
+        return Object.values(c.cronJobs).flatMap((cj) => cj.runs.map((r) => `${cj.name}-${r.id}`));
       return [];
     }
     case 'pod':
@@ -212,6 +239,15 @@ function dynamic(world: World, kind: ArgKind, env: EnvId, positionals: string[])
         ...wls.flatMap((w) => w.pods.map((p) => p.name)),
         ...wls.filter((w) => w.kind === 'Deployment').map((w) => `deploy/${w.name}`),
       ];
+    case 'logTarget':
+      return [
+        ...wls.flatMap((w) => w.pods.map((p) => p.name)),
+        ...Object.keys(c.cronJobs).map((n) => `cronjob/${n}`),
+      ];
+    case 'sshHost':
+      return ['obs-vm-01', 'bastion-01'];
+    case 'remote':
+      return ['--'];
     case 'workloadRef':
       return wls.map((w) => `${w.kind === 'Rollout' ? 'rollout' : 'deploy'}/${w.name}`);
     case 'rollout':
