@@ -101,8 +101,9 @@ Alternatives I rejected:
 `AppShell` renders `TopNav` at `md:` (≥ 768 px) and `BottomTabs` below **[R3.2, R3.3]**. The page body gets `pb-[calc(64px+env(safe-area-inset-bottom))]` on mobile so content is never hidden behind the tab bar. Settings open as a right sheet on desktop and a bottom sheet on mobile **[R3.8]**.
 
 The mission and sandbox screens use `useMediaQuery('(min-width: 1024px)')`:
-- **≥ 1024 px**: CSS grid `grid-cols-[minmax(0,5fr)_minmax(0,7fr)]`. Map and objectives on the left, `WorkbenchTabs` on the right **[R16.2]**.
-- **< 1024 px**: one `Tabs` component with Map, Terminal, ArgoCD, Grafana, Config, Objectives. The active tab is kept in the URL (`?tab=terminal`) so map-node clicks can switch tabs.
+- **≥ 1024 px**: two equal columns. Map and objectives on the left, `WorkbenchTabs` on the right **[R16.2]**. A node click there also opens its tab.
+- **< 1024 px**: one `Tabs` component (Objectives, Map, Terminal, ArgoCD, Grafana, Config). The active tab is kept in the URL (`?tab=terminal`). On this layout a node click shows its popover, and the popover's Open button switches tabs.
+- The Chaos Sandbox uses the same `LiveLayout` without the Objectives tab.
 
 Mission and drill routes are lazy-loaded with `React.lazy` to keep the initial bundle under budget **[R22.1]**.
 
@@ -507,3 +508,13 @@ MTTR is `(tickAtAllMet − mission.startTick) × 2` seconds. It counts only acti
 2. **CLI realism vs scope**: the CLI supports a defined subset (Appendix F). Unsupported but real commands print a "not simulated in PulseGrid" message with the closest supported alternative, so they do not fail silently.
 3. **Hardcore Mode scope** (decided): Hardcore hides the cheat-sheet and command chips and disables L3 hints everywhere, so learners rely on diagnostics. Tab completion and L1/L2 hints stay available.
 4. **Mission 2 fix path**: right-sizing `media-worker` can lead to Pending pods if the learner keeps 4 replicas. I treat that as a teaching moment, not a failure. Objective (c) checks requests ≤ allocatable, so the learner must reduce replicas or requests consistently.
+
+## 20. Implementation notes (task groups 11–14)
+
+- **Mission runtime** lives in `World.mission` (status, start tick, objective streaks, hint tiers, anti-pattern ticks, checkpoint answer), so it is persisted and replayable. Mission logic stays in `src/data/missions/` and is looked up through a registry; the engine's `mission` stage evaluates any registered mission generically.
+- **Mission actions**: `mission/begin`, `mission/revealHint`, `mission/answerCheckpoint` (only the first answer counts), `mission/abandon`.
+- **Starting a mission** builds a fresh World, injects the mission's faults, runs its `setup`, and simulates 5 warm-up ticks so the incident is visible at the briefing. The learner log starts empty.
+- **Push → sync**: a push that changes an app's file starts that app's 3 s sync immediately when auto-sync is on, or marks it OutOfSync when it is off (R15.5).
+- **Terminal scrollback** is kept in a UI store, so switching tabs does not lose output. Command history is persisted in progress.
+- **Map layout** is chosen by container width (vertical under 560 px). Wheel zoom needs Ctrl/Cmd or a trackpad pinch, so page scrolling still works.
+- **Grafana** is lazy-loaded with Recharts, keeping it out of the initial bundle.

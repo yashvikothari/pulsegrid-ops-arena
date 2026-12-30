@@ -87,6 +87,20 @@ export function appHealth(wl: Workload): ArgoApp['health'] {
   return restarting ? 'Degraded' : 'Progressing';
 }
 
+/**
+ * Called right after a push moves origin/main. Apps whose file changed react immediately:
+ * auto-sync apps start syncing, manual apps show OutOfSync (R15.5).
+ */
+export function onRemoteAdvanced(w: World, from: string): void {
+  const to = w.git.remoteHead;
+  for (const app of Object.values(w.argo.apps)) {
+    if (app.operation) continue;
+    if (fileAt(w.git, from, app.path) === fileAt(w.git, to, app.path)) continue;
+    if (app.autoSync) startSync(w, app, to);
+    else app.sync = 'OutOfSync';
+  }
+}
+
 /** Recomputes app health from the latest workload state (run at the end of each tick). */
 export function refreshAppHealth(w: World): void {
   for (const app of Object.values(w.argo.apps))

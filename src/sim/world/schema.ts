@@ -354,6 +354,25 @@ export const metricsSchema = z.object({
   egressErrorRps: num,
 });
 
+/** Live state of the mission being played (task 14.1). Mission logic lives in src/data/missions. */
+export const missionRuntimeSchema = z.object({
+  id: z.string(),
+  status: z.enum(['briefing', 'active', 'checkpoint', 'complete', 'abandoned']),
+  /** Tick when the learner pressed Start incident. */
+  startTick: int.nullable(),
+  /** Tick when every objective was met. */
+  metAtTick: int.nullable(),
+  /** Consecutive passing ticks per objective. */
+  streaks: z.record(z.string(), int.nonnegative()),
+  /** First tick each objective counted as met (for the timeline). */
+  firstMetTick: z.record(z.string(), int),
+  /** Highest hint tier revealed per objective. */
+  hintsUsed: z.record(z.string(), z.number().int().min(0).max(3)),
+  /** Anti-pattern id → tick it was detected. */
+  antiPatterns: z.record(z.string(), int),
+  checkpoint: z.object({ optionId: z.string(), correct: z.boolean() }).nullable(),
+});
+
 export const worldSchema = z.object({
   version: z.literal(WORLD_VERSION),
   seed: int,
@@ -378,4 +397,5 @@ export const worldSchema = z.object({
   metrics: metricsSchema,
   events: z.array(eventSchema),
   actionLog: z.array(actionLogEntrySchema),
+  mission: missionRuntimeSchema.optional(),
 });
