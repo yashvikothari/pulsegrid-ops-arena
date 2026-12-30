@@ -11,10 +11,19 @@ export interface QuizProps {
   onAnswered?: (correct: boolean, optionId: string) => void;
   showHints?: boolean;
   initialAnswerId?: string;
+  /** Allow another attempt after a wrong answer (off for graded checkpoints). */
+  allowRetry?: boolean;
 }
 
 /** Single-choice question. After answering, every option shows its explanation (R6.5, R8.3). */
-export function Quiz({ id, question, onAnswered, showHints = true, initialAnswerId }: QuizProps) {
+export function Quiz({
+  id,
+  question,
+  onAnswered,
+  showHints = true,
+  initialAnswerId,
+  allowRetry = true,
+}: QuizProps) {
   const [answerId, setAnswerId] = useState<string | undefined>(initialAnswerId);
   const promptId = useId();
   const answered = answerId !== undefined;
@@ -73,9 +82,13 @@ export function Quiz({ id, question, onAnswered, showHints = true, initialAnswer
             role="status"
             className={cn('text-sm font-semibold', correct ? 'text-emerald-300' : 'text-rose-300')}
           >
-            {correct ? 'Correct.' : 'Not quite. Read the explanations, then try again.'}
+            {correct
+              ? 'Correct.'
+              : allowRetry
+                ? 'Not quite. Read the explanations, then try again.'
+                : 'Not quite. Read why each option is right or wrong.'}
           </p>
-          {!correct && (
+          {!correct && allowRetry && (
             <button
               type="button"
               onClick={() => setAnswerId(undefined)}

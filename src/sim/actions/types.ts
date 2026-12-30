@@ -46,7 +46,11 @@ export type Action =
   | { type: 's3/rm'; bucket: BucketName; key: string; recursive?: boolean }
   | { type: 's3/deleteVersion'; bucket: BucketName; key: string; versionId: string }
   | { type: 's3/setVersioning'; bucket: BucketName; status: 'Enabled' | 'Suspended' }
-  | { type: 'fault/set'; id: FaultId; on: boolean };
+  | { type: 'fault/set'; id: FaultId; on: boolean }
+  | { type: 'mission/begin' }
+  | { type: 'mission/revealHint'; objectiveId: string; tier: 1 | 2 | 3 }
+  | { type: 'mission/answerCheckpoint'; optionId: string }
+  | { type: 'mission/abandon' };
 
 export type ActionType = Action['type'];
 

@@ -84,33 +84,33 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 
 ## 11. Workbench components
 
-- [ ] 11.1 Build `Terminal`: scrollback log, input, history (Up/Down), Tab, Ctrl+L, Ctrl+C, mobile key chips, cheat-sheet in Practice Mode only, `terminalBus` paste. _R12.2, R12.3, R12.6, R12.7_
-- [ ] 11.2 Build `ArgoTree`: env filter, sync/health badges, resource tree, autoSync/selfHeal toggles, Sync, Diff modal. _R13.1–R13.3_
-- [ ] 11.3 Build `GrafanaView`: 6 Recharts panels, env/service pickers, 1 m / 5 m window, 14.4× burn line, animations off. _R14.1–R14.5_
-- [ ] 11.4 Build `ConfigEditor`: Edge controls, WAF rule table with exceptions and event feed, `values.yaml` editor with gutter, YAML validation with line number, diff preview, Commit & Push. _R15.1–R15.6_
-- [ ] 11.5 Build `WorkbenchTabs` with tab state in the URL (`?tab=`). _R16.2_
-- [ ] 11.6 Write tests: Terminal history and Tab behavior; Hardcore hides the cheat-sheet; invalid YAML blocks commit; Commit & Push makes the app OutOfSync, then Synced after 3 s. _R22.3_
+- [x] 11.1 Build `Terminal`: scrollback log, input, history (Up/Down), Tab, Ctrl+L, Ctrl+C, mobile key chips, cheat-sheet in Practice Mode only, `terminalBus` paste. _R12.2, R12.3, R12.6, R12.7_
+- [x] 11.2 Build `ArgoTree`: env filter, sync/health badges, resource tree, autoSync/selfHeal toggles, Sync, Diff modal. _R13.1–R13.3_
+- [x] 11.3 Build `GrafanaView`: 6 Recharts panels, env/service pickers, 1 m / 5 m window, 14.4× burn line, animations off. _R14.1–R14.5_
+- [x] 11.4 Build `ConfigEditor`: Edge controls, WAF rule table with exceptions and event feed, `values.yaml` editor with gutter, YAML validation with line number, diff preview, Commit & Push. _R15.1–R15.6_
+- [x] 11.5 Build `WorkbenchTabs` with tab state in the URL (`?tab=`). _R16.2_
+- [x] 11.6 Write tests: Terminal history and Tab behavior; Hardcore hides the cheat-sheet; invalid YAML blocks commit; Commit & Push makes the app OutOfSync, then Synced after 3 s. _R22.3_
 
 ## 12. Architecture map
 
-- [ ] 12.1 Write `layouts.ts` with horizontal and vertical coordinates for every node and edge in R11.1. _R11.1, R11.5_
-- [ ] 12.2 Build `ArchitectureMap`: health ring plus icon, flow animation scaled to RPS (respects reduced motion), keyboard-focusable nodes with aria labels. _R11.2, R11.3, R11.6, R22.6_
-- [ ] 12.3 Write `usePanZoom` (drag, pinch, wheel, Fit). Build `NodePopover` with live metrics and tab routing per Appendix E. _R11.4, R11.5_
-- [ ] 12.4 Write tests: clicking a node opens the mapped tab; health changes when a fault is injected. _R22.3_
+- [x] 12.1 Write `layouts.ts` with horizontal and vertical coordinates for every node and edge in R11.1. _R11.1, R11.5_
+- [x] 12.2 Build `ArchitectureMap`: health ring plus icon, flow animation scaled to RPS (respects reduced motion), keyboard-focusable nodes with aria labels. _R11.2, R11.3, R11.6, R22.6_
+- [x] 12.3 Write `usePanZoom` (drag, pinch, wheel, Fit). Build `NodePopover` with live metrics and tab routing per Appendix E. _R11.4, R11.5_
+- [x] 12.4 Write tests: clicking a node opens the mapped tab; health changes when a fault is injected. _R22.3_
 
 ## 13. Chaos Sandbox
 
-- [ ] 13.1 Build the `/chaos` screen: fault toggle cards with mechanism text and affected nodes and metrics, shared map, Grafana, terminal, and "Reset to healthy". _R21.1–R21.6_
-- [ ] 13.2 Highlight affected map nodes for active faults. _R21.4_
+- [x] 13.1 Build the `/chaos` screen: fault toggle cards with mechanism text and affected nodes and metrics, shared map, Grafana, terminal, and "Reset to healthy". _R21.1–R21.6_
+- [x] 13.2 Highlight affected map nodes for active faults. _R21.4_
 
 ## 14. Mission framework
 
-- [ ] 14.1 Write `MissionRuntime`: start tick, objective streaks (3 ticks), anti-pattern evaluation, hint usage, all-met detection, MTTR. _R16.4–R16.6_
-- [ ] 14.2 Write `scoring.ts` (`rank()`) and the postmortem builder (timeline, anti-patterns avoided, credits, Markdown export). _R20.2, R20.3, R20.5_
-- [ ] 14.3 Build `MissionList` (best rank and MTTR), `MissionScreen` (split ≥ 1024 px, tabs below), `Briefing` modal, `ObjectivesPanel` with per-objective HintLadder, and Abandon. _R16.2, R16.3, R16.7, R20.4_
-- [ ] 14.4 Build the `Checkpoint` modal and the `Postmortem` card. Save bests to `progressStore`. _R20.1–R20.4_
-- [ ] 14.5 Build a headless replay harness (`runScript(mission, lines)`) shared by tests. _R22.4_
-- [ ] 14.6 Write tests: rank boundaries; streak logic; abandon records no rank. _R22.3_
+- [x] 14.1 Write `MissionRuntime`: start tick, objective streaks (3 ticks), anti-pattern evaluation, hint usage, all-met detection, MTTR. _R16.4–R16.6_
+- [x] 14.2 Write `scoring.ts` (`rank()`) and the postmortem builder (timeline, anti-patterns avoided, credits, Markdown export). _R20.2, R20.3, R20.5_
+- [x] 14.3 Build `MissionList` (best rank and MTTR), `MissionScreen` (split ≥ 1024 px, tabs below), `Briefing` modal, `ObjectivesPanel` with per-objective HintLadder, and Abandon. _R16.2, R16.3, R16.7, R20.4_
+- [x] 14.4 Build the `Checkpoint` modal and the `Postmortem` card. Save bests to `progressStore`. _R20.1–R20.4_
+- [x] 14.5 Build a headless replay harness (`runScript(mission, lines)`) shared by tests. _R22.4_
+- [x] 14.6 Write tests: rank boundaries; streak logic; abandon records no rank. _R22.3_
 
 ## 15. Missions 1–3 (data files)
 

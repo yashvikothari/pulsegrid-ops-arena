@@ -3,7 +3,8 @@
  * Imperative kube changes apply immediately; the ArgoCD controller may revert them next tick.
  */
 import { produce } from 'immer';
-import { completeSync, startSync } from '../controllers/argocd';
+import { getMission } from '../../data/missions';
+import { completeSync, onRemoteAdvanced, startSync } from '../controllers/argocd';
 import { ensureReplicaSet } from '../controllers/kube';
 import { abort, promote, retry } from '../controllers/rollouts';
 import { faultDef } from '../faults/registry';
@@ -147,7 +148,9 @@ function apply(w: World, a: Action): ActionResult {
         if (!p.ok) return fail(p.error);
       }
       const sha = commitLocal(w, { [a.path]: a.content }, a.message.trim() || `update ${a.path}`);
+      const from = w.git.remoteHead;
       const r = push(w);
+      if (r.ok) onRemoteAdvanced(w, from);
       return r.ok ? ok(`[main ${sha}] pushed to origin/main`) : fail(r.error);
     }
     case 'git/revert': {
@@ -165,7 +168,9 @@ function apply(w: World, a: Action): ActionResult {
       );
     }
     case 'git/push': {
+      const from = w.git.remoteHead;
       const r = push(w);
+      if (r.ok) onRemoteAdvanced(w, from);
       return r.ok ? ok(r.message) : fail(r.error);
     }
     case 'git/pull': {
@@ -304,6 +309,50 @@ function apply(w: World, a: Action): ActionResult {
         reason: a.on ? 'FaultInjected' : 'FaultReverted',
         message: `${def.label} ${a.on ? 'on' : 'off'}`,
       });
+      return ok();
+    }
+
+    case 'mission/begin': {
+      const m = w.mission;
+      if (!m || m.status !== 'briefing') return fail('no mission is waiting to start');
+      m.status = 'active';
+      m.startTick = w.tick;
+      pushEvent(w, {
+        level: 'warn',
+        source: 'system',
+        reason: 'IncidentStarted',
+        message: 'Incident clock started.',
+      });
+      return ok();
+    }
+    case 'mission/revealHint': {
+      const m = w.mission;
+      if (!m || (m.status !== 'active' && m.status !== 'checkpoint'))
+        return fail('no active mission');
+      const def = getMission(m.id);
+      if (!def?.objectives.some((o) => o.id === a.objectiveId))
+        return fail(`unknown objective ${a.objectiveId}`);
+      const current = m.hintsUsed[a.objectiveId] ?? 0;
+      if (a.tier !== current + 1) return fail('hints unlock in order');
+      m.hintsUsed[a.objectiveId] = a.tier;
+      return ok();
+    }
+    case 'mission/answerCheckpoint': {
+      const m = w.mission;
+      if (!m || m.status !== 'checkpoint') return fail('the checkpoint is not open');
+      const def = getMission(m.id);
+      if (!def) return fail(`unknown mission ${m.id}`);
+      if (!def.checkpoint.options.some((o) => o.id === a.optionId))
+        return fail(`unknown option ${a.optionId}`);
+      m.checkpoint = { optionId: a.optionId, correct: a.optionId === def.checkpoint.correctId };
+      m.status = 'complete';
+      return ok();
+    }
+    case 'mission/abandon': {
+      const m = w.mission;
+      if (!m || m.status === 'complete' || m.status === 'abandoned')
+        return fail('no mission in progress');
+      m.status = 'abandoned';
       return ok();
     }
   }

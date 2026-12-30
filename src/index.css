@@ -35,3 +35,13 @@ html[data-reduced-motion='true'] *::after {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Architecture map traffic: dashes travel along busy edges. Duration is set inline. */
+@keyframes pg-dash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+.pg-flow {
+  animation: pg-dash 2s linear infinite;
+}

@@ -7,6 +7,7 @@ import { kubeStage } from '../controllers/kubeStage';
 import { rolloutsStage } from '../controllers/rollouts';
 import { faultsStage } from '../faults/registry';
 import { metricsStage } from '../metrics';
+import { missionStage } from '../mission/runtime';
 import { ACTION_LOG_MAX, EVENTS_MAX } from '../world/events';
 import type { World } from '../world/types';
 import type { TickContext } from './context';
@@ -17,23 +18,13 @@ export interface Stage {
   run(w: World, ctx: TickContext): void;
 }
 
-/** Mission objectives and anti-patterns plug in here (task group 14). */
-const missionHooks: ((w: World) => void)[] = [];
-export function registerMissionHook(hook: (w: World) => void): () => void {
-  missionHooks.push(hook);
-  return () => {
-    const i = missionHooks.indexOf(hook);
-    if (i >= 0) missionHooks.splice(i, 1);
-  };
-}
-
 export const TICK_STAGES: readonly Stage[] = [
   { name: 'faults', run: faultsStage },
   { name: 'argocd', run: (w) => argocdStage(w) },
   { name: 'rollouts', run: (w) => rolloutsStage(w) },
   { name: 'kube', run: kubeStage },
   { name: 'metrics', run: metricsStage },
-  { name: 'mission', run: (w) => missionHooks.forEach((h) => h(w)) },
+  { name: 'mission', run: (w) => missionStage(w) },
   {
     name: 'events',
     run: (w) => {

@@ -10,6 +10,8 @@ import { reduce } from '../sim/actions/reducer';
 import type { Action, ActionMeta, ActionResult } from '../sim/actions/types';
 import { RingBuffer } from '../sim/engine/history';
 import { tick } from '../sim/engine/tick';
+import { getMission } from '../data/missions';
+import { createMissionWorld } from '../sim/mission/setup';
 import { initialWorld } from '../sim/world/initialWorld';
 import { worldSchema, WORLD_VERSION } from '../sim/world/schema';
 import type { MetricSnapshot, World } from '../sim/world/types';
@@ -30,7 +32,13 @@ export interface SimState {
   start: () => void;
   stop: () => void;
   reset: (seed?: number) => void;
+  /** Stops the loop and loads a fresh World for the mission, waiting at the briefing. */
+  startMission: (id: string, seed?: number) => boolean;
+  /** Leaves any mission: the sandbox always runs on a non-mission World. */
+  enterSandbox: () => void;
 }
+
+const randomSeed = () => Math.floor(Math.random() * 2_147_483_647);
 
 const ring = new RingBuffer<MetricSnapshot>();
 let intervalId: ReturnType<typeof setInterval> | null = null;
@@ -101,6 +109,13 @@ export const useSimStore = create<SimState>()(
         }
       };
 
+      const clearAll = () => {
+        stopLoop();
+        for (const t of syncTimers.values()) if (t.handle) clearTimeout(t.handle);
+        syncTimers.clear();
+        ring.clear();
+      };
+
       const bindVisibility = () => {
         if (visibilityBound || typeof document === 'undefined') return;
         visibilityBound = true;
@@ -150,11 +165,24 @@ export const useSimStore = create<SimState>()(
         },
         reset: (seed) => {
           const wasRunning = get().running;
-          stopLoop();
-          for (const t of syncTimers.values()) if (t.handle) clearTimeout(t.handle);
-          syncTimers.clear();
-          ring.clear();
+          clearAll();
           set({ world: initialWorld(seed), history: [], running: false });
+          if (wasRunning) get().start();
+        },
+        startMission: (id, seed) => {
+          const def = getMission(id);
+          if (!def) return false;
+          clearAll();
+          const { world, snapshots } = createMissionWorld(def, seed ?? randomSeed());
+          for (const snap of snapshots) ring.push(snap);
+          set({ world, history: ring.toArray(), running: false });
+          return true;
+        },
+        enterSandbox: () => {
+          if (!get().world.mission) return;
+          const wasRunning = get().running;
+          clearAll();
+          set({ world: initialWorld(), history: [], running: false });
           if (wasRunning) get().start();
         },
       };

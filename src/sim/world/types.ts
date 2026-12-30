@@ -8,6 +8,7 @@ import type {
   edgeSchema,
   eventSchema,
   metricsSchema,
+  missionRuntimeSchema,
   networkPolicySchema,
   nodeSchema,
   podSchema,
@@ -38,4 +39,5 @@ export type Bucket = z.infer<typeof bucketSchema>;
 export type SimEvent = z.infer<typeof eventSchema>;
 export type ActionLogEntry = z.infer<typeof actionLogEntrySchema>;
 export type MetricSnapshot = z.infer<typeof metricsSchema>;
+export type MissionRuntime = z.infer<typeof missionRuntimeSchema>;
 export type Health = 'healthy' | 'degraded' | 'down';
