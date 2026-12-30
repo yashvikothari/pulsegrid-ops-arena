@@ -114,31 +114,31 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 
 ## 15. Missions 1–3 (data files)
 
-- [ ] 15.1 Write `m1-selfheal-trap.ts`: setup, objectives, anti-patterns, hints, checkpoint, postmortem, solution script. _R17, D§12_
-- [ ] 15.2 Write `m2-cni-split.ts`. _R18, D§12_
-- [ ] 15.3 Write `m3-cdn-storm.ts` including Bot management credit. _R19, D§12_
-- [ ] 15.4 Write `tests/missions.replay.test.ts`: each solution script reaches all objectives with rank S possible; each trap script triggers its anti-pattern. _R22.4_
+- [x] 15.1 Write `m1-selfheal-trap.ts`: setup, objectives, anti-patterns, hints, checkpoint, postmortem, solution script. _R17, D§12_
+- [x] 15.2 Write `m2-cni-split.ts`. _R18, D§12_
+- [x] 15.3 Write `m3-cdn-storm.ts` including Bot management credit. _R19, D§12_
+- [x] 15.4 Write `tests/missions.replay.test.ts`: each solution script reaches all objectives with rank S possible; each trap script triggers its anti-pattern. _R22.4_
 
 ## 16. First-Principles Lab
 
-- [ ] 16.1 Build the Pillar grid with progress, the concept list, and `ConceptCard` (mental model, diagram, What-breaks toggle, quiz, hints, links). _R6.1–R6.7_
-- [ ] 16.2 Write diagram components for Pillar 1 (8) and concept data `concepts/edge.ts`. _App. A_
-- [ ] 16.3 Write diagrams and data for Pillar 2 (6): `concepts/k8s.ts`. _App. A_
-- [ ] 16.4 Write diagrams and data for Pillar 3 (5): `concepts/gitops.ts`. _App. A_
-- [ ] 16.5 Write diagrams and data for Pillar 4 (4): `concepts/data.ts`. _App. A_
-- [ ] 16.6 Write diagrams and data for Pillar 5 (4): `concepts/obs.ts`. _App. A_
+- [x] 16.1 Build the Pillar grid with progress, the concept list, and `ConceptCard` (mental model, diagram, What-breaks toggle, quiz, hints, links). _R6.1–R6.7_
+- [x] 16.2 Write diagram components for Pillar 1 (8) and concept data `concepts/edge.ts`. _App. A_
+- [x] 16.3 Write diagrams and data for Pillar 2 (6): `concepts/k8s.ts`. _App. A_
+- [x] 16.4 Write diagrams and data for Pillar 3 (5): `concepts/gitops.ts`. _App. A_
+- [x] 16.5 Write diagrams and data for Pillar 4 (4): `concepts/data.ts`. _App. A_
+- [x] 16.6 Write diagrams and data for Pillar 5 (4): `concepts/obs.ts`. _App. A_
 
 ## 17. Fundamental Drills
 
-- [ ] 17.1 Build the Tracer UI: shuffled hop board, packet animation, wrong-hop feedback, two-variant support, summary. Write the 5 scenarios in `drills/tracer.ts`. _R7, App. B_
-- [ ] 17.2 Build the Blast Radius UI with a mini topology highlight and safer alternative. Write the 10 scenarios in `drills/blast.ts`. _R8, App. C_
-- [ ] 17.3 Build the Guided Command UI (chips plus typed input, normalized match, real CLI output, field explanation). Write the 8 drills in `drills/commands.ts`. _R9, App. D_
-- [ ] 17.4 Write tests: tracer rejects a wrong hop without advancing; command drill accepts flag-order variants. _R22.3_
+- [x] 17.1 Build the Tracer UI: shuffled hop board, packet animation, wrong-hop feedback, two-variant support, summary. Write the 5 scenarios in `drills/tracer.ts`. _R7, App. B_
+- [x] 17.2 Build the Blast Radius UI with a mini topology highlight and safer alternative. Write the 10 scenarios in `drills/blast.ts`. _R8, App. C_
+- [x] 17.3 Build the Guided Command UI (chips plus typed input, normalized match, real CLI output, field explanation). Write the 8 drills in `drills/commands.ts`. _R9, App. D_
+- [x] 17.4 Write tests: tracer rejects a wrong hop without advancing; command drill accepts flag-order variants. _R22.3_
 
 ## 18. Polish and verification
 
-- [ ] 18.1 Accessibility pass: contrast, focus order, aria on map and tree, reduced motion. _R3.6, R22.6_
-- [ ] 18.2 Performance pass: bundle size check (≤ 400 KB gzip initial), tick plus render under 16 ms at 4× CPU throttle, narrow selectors. _R22.1, R22.2_
-- [ ] 18.3 Responsive QA at 360, 768, 1024, and 1440 px. _R3.4_
-- [ ] 18.4 Finish the README: content authoring guide and deployment steps. _D§18_
-- [ ] 18.5 Final gate: `lint`, `typecheck`, `test`, and `build` all pass. _R22.5_
+- [x] 18.1 Accessibility pass: contrast, focus order, aria on map and tree, reduced motion. _R3.6, R22.6_
+- [x] 18.2 Performance pass: bundle size check (≤ 400 KB gzip initial), tick plus render under 16 ms at 4× CPU throttle, narrow selectors. _R22.1, R22.2_
+- [x] 18.3 Responsive QA at 360, 768, 1024, and 1440 px. _R3.4_ (layout fixes and jsdom tests for terminal wrapping and map routing; a real-browser pass on the Vercel preview is still open, the sandbox cannot reach it)
+- [x] 18.4 Finish the README: content authoring guide and deployment steps. _D§18_
+- [x] 18.5 Final gate: `lint`, `typecheck`, `test`, and `build` all pass. _R22.5_

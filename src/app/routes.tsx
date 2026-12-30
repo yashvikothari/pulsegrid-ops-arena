@@ -17,8 +17,11 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       { index: true, element: <IndexRedirect /> },
-      { path: 'lab/*', element: <LabPage /> },
-      { path: 'drills/*', element: <DrillsPage /> },
+      { path: 'lab', element: <LabPage /> },
+      { path: 'lab/:pillarId', element: <LabPage /> },
+      { path: 'lab/:pillarId/:conceptId', element: <LabPage /> },
+      { path: 'drills', element: <DrillsPage /> },
+      { path: 'drills/:kind/:drillId', element: <DrillsPage /> },
       { path: 'missions', element: <MissionsPage /> },
       { path: 'missions/:missionId', element: <MissionScreen /> },
       { path: 'chaos', element: <ChaosPage /> },

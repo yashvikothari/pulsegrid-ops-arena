@@ -40,7 +40,7 @@ function ResourceTree({ world, app }: { world: World; app: ArgoApp }) {
           {np && (
             <li role="treeitem" aria-selected="false">
               NetworkPolicy/{np.name}{' '}
-              <span className="text-slate-500">
+              <span className="text-slate-400">
                 ({np.ingress.length} ingress rule{np.ingress.length === 1 ? '' : 's'})
               </span>
             </li>
@@ -48,7 +48,7 @@ function ResourceTree({ world, app }: { world: World; app: ArgoApp }) {
           <li role="treeitem" aria-expanded="true" aria-selected="false">
             {wl.kind}/{wl.name}
             {wl.rollout && (
-              <span className="text-slate-500">
+              <span className="text-slate-400">
                 {' '}
                 ({wl.rollout.phase}
                 {wl.rollout.message ? `: ${wl.rollout.message}` : ''})
@@ -69,7 +69,7 @@ function ResourceTree({ world, app }: { world: World; app: ArgoApp }) {
                 return (
                   <li key={rs.hash} role="treeitem" aria-expanded="true" aria-selected="false">
                     ReplicaSet/{wl.name}-{rs.hash}{' '}
-                    <span className="text-slate-500">
+                    <span className="text-slate-400">
                       {rs.tag} {role && `· ${role}`}
                     </span>
                     <ul
@@ -191,17 +191,17 @@ export function ArgoTree() {
               {expanded && (
                 <div className="space-y-3 border-t border-slate-800 bg-slate-950/40 px-3 py-3">
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
-                    <dt className="text-slate-500">Revision</dt>
+                    <dt className="text-slate-400">Revision</dt>
                     <dd className="font-mono text-slate-200">
                       {a.operation?.revision ?? a.syncedRevision}
                     </dd>
-                    <dt className="text-slate-500">Image</dt>
+                    <dt className="text-slate-400">Image</dt>
                     <dd className="font-mono text-slate-200">{wl.tag}</dd>
-                    <dt className="text-slate-500">Replicas</dt>
+                    <dt className="text-slate-400">Replicas</dt>
                     <dd className="text-slate-200">
                       {servingPods(wl).length}/{wl.replicas} ready
                     </dd>
-                    <dt className="text-slate-500">Path</dt>
+                    <dt className="text-slate-400">Path</dt>
                     <dd className="truncate font-mono text-slate-200">{a.path}</dd>
                   </dl>
                   {a.lastError && (

@@ -4,6 +4,8 @@ import type { BucketName } from '../../data/network';
 import type { EdgeConfig, EnvId, Resources, WafRule, WorkloadName } from '../world/types';
 
 export type Action =
+  /** A read-only CLI command. Recorded so missions can credit diagnostics. */
+  | { type: 'cli/run' }
   | { type: 'session/useContext'; env: EnvId }
   | { type: 'kube/scale'; env: EnvId; name: WorkloadName; replicas: number }
   | { type: 'kube/setImage'; env: EnvId; name: WorkloadName; tag: string }

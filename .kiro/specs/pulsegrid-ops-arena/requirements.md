@@ -159,7 +159,7 @@ The app has four top-level modes:
 4. THE engine SHALL keep at least 150 points (5 minutes) of metric history per series in a ring buffer.
 5. THE engine SHALL support pause, resume, and reset. WHILE paused, ticks and the MTTR clock SHALL stop.
 6. WHEN the browser tab is hidden, THE engine SHALL pause automatically and resume when visible.
-7. THE engine SHALL model three clusters: `dev-k3s` (k3s, Flannel CNI, hosts the single ArgoCD instance), `stage` (managed, Cilium CNI), and `prod` (managed, Calico CNI).
+7. THE engine SHALL model three clusters: `dev-k3s` (k3s, Flannel CNI, hosts the single ArgoCD instance), `stage` (managed, Calico CNI), and `prod` (managed, Cilium CNI).
 8. THE engine SHALL model the data layer (Teleport bastion, PgBouncer, Stunnel, managed Postgres, Redis, ClickHouse, OpenSearch, S3) and the Obs-VM (OTel Collector, Prometheus, Loki, Tempo, Grafana).
 9. THE engine SHALL apply learner actions from any surface (CLI, ArgoCD tree, config editor, sandbox) through one action dispatcher so that every surface sees the same state.
 
@@ -257,19 +257,19 @@ The app has four top-level modes:
 7. Objectives: (a) prod `pulse-api` live tag equals git tag `v2.4.0`; (b) Rollout is Healthy with the active selector on the `v2.4.0` ReplicaSet; (c) prod 5xx rate below 0.5%.
 8. THE checkpoint question SHALL test why selfHeal reverted the manual rollback (git is the desired state, the controller reconciles live to desired).
 
-## Requirement 18: Mission 2, Flannel vs Cilium NetworkPolicy split and stage memory overcommit
+## Requirement 18: Mission 2, Flannel vs Calico NetworkPolicy split and stage memory overcommit
 
 **User story:** As a learner, I want to see how dev and stage differ in enforcement and resource limits, so that I stop trusting tests in an environment that cannot fail them.
 
 **Acceptance criteria**
 
-1. THE mission SHALL start with a default-deny ingress NetworkPolicy on `auth-core` that was tested on `dev-k3s` (Flannel, which does not enforce it) and promoted to `stage` (Cilium, which enforces it). As a result, stage `pulse-api` → `auth-core` connections time out and stage logins fail.
+1. THE mission SHALL start with a default-deny ingress NetworkPolicy on `auth-core` that was tested on `dev-k3s` (Flannel, which does not enforce it) and promoted to `stage` (Calico, which enforces it). As a result, stage `pulse-api` → `auth-core` connections time out and stage logins fail.
 2. THE mission SHALL also start with stage `media-worker` set to memory request 256Mi and limit 2Gi on 4 replicas, on nodes with 4Gi allocatable each, so that the node overcommits and pods get OOMKilled or evicted under load.
 3. `kubectl get networkpolicy` SHALL show the policy in both dev and stage. `curl` from a `pulse-api` pod SHALL succeed in dev and time out in stage.
 4. `kubectl describe pod` on a killed `media-worker` SHALL show `Last State: Terminated, Reason: OOMKilled, Exit Code: 137`. `kubectl describe node` SHALL show allocated limits above 100%.
 5. THE mission SHALL record "deleted the NetworkPolicy" as an anti-pattern (it removes protection instead of adding an allow rule).
 6. THE mission SHALL record "raised limits without raising requests" as an anti-pattern.
-7. Objectives: (a) stage `pulse-api` can reach `auth-core` on port 8443 while a default-deny policy stays in place; (b) no `media-worker` OOMKills for 3 consecutive ticks; (c) the sum of stage memory requests is at or below node allocatable.
+7. Objectives: (a) stage `pulse-api` can reach `auth-core` on port 8443 while a default-deny policy stays in place; (b) no OOM kills in stage for 10 ticks with every `media-worker` pod ready; (c) `media-worker` memory requests cover real usage (request ≥ 1Gi, limit ≤ 1.5 × request) and every pod is scheduled.
 8. THE checkpoint question SHALL test why the policy passed in dev (Flannel has no NetworkPolicy enforcement).
 
 ## Requirement 19: Mission 3, CDN 504 image storm
@@ -402,7 +402,7 @@ Distractors include: NAT gateway, Redis, ArgoCD, Security Group, Prometheus scra
 | 2 | Check whether the CDN served an image from cache | `curl -I https://pulsegrid.sim/imgproxy/<path>` |
 | 3 | Check whether `pulsegrid.sim` is proxied or DNS-only | `dig +short pulsegrid.sim` |
 | 4 | Preview what ArgoCD will change before syncing | `argocd app diff pulse-api-prod` |
-| 5 | Check whether `pulse-api` is CPU-throttled | `kubectl --context=prod top pod -l app=pulse-api` |
+| 5 | Check whether `pulse-web` is CPU-throttled | `kubectl --context=prod top pod -l app=pulse-web` |
 | 6 | Find tables with heavy dead-tuple bloat | `psql -c "SELECT relname, n_dead_tup FROM pg_stat_user_tables ORDER BY n_dead_tup DESC"` |
 | 7 | List object versions to recover a deleted file | `aws s3api list-object-versions --bucket pulsegrid-media-prod --prefix <key>` |
 | 8 | Check why a Blue-Green rollout is not finishing | `kubectl argo rollouts get rollout pulse-api --context=prod` |

@@ -8,8 +8,8 @@ const VARIANTS: Record<Variant, string> = {
   primary:
     'bg-cyan-500 text-slate-950 hover:bg-cyan-400 disabled:bg-slate-700 disabled:text-slate-400',
   secondary:
-    'bg-slate-800 text-slate-100 ring-1 ring-inset ring-slate-600 hover:bg-slate-700 disabled:text-slate-500',
-  ghost: 'text-slate-200 hover:bg-slate-800 disabled:text-slate-500',
+    'bg-slate-800 text-slate-100 ring-1 ring-inset ring-slate-600 hover:bg-slate-700 disabled:text-slate-400',
+  ghost: 'text-slate-200 hover:bg-slate-800 disabled:text-slate-400',
   danger: 'bg-rose-600 text-white hover:bg-rose-500 disabled:bg-slate-700 disabled:text-slate-400',
 };
 

@@ -96,7 +96,7 @@ export function PostmortemCard({ pm, onRetry }: { pm: Postmortem; onRetry: () =>
                     : 'text-slate-300'
               }
             >
-              <span className="text-slate-500">{t.at}</span> {t.text}
+              <span className="text-slate-400">{t.at}</span> {t.text}
             </li>
           ))}
         </ol>

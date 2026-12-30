@@ -95,14 +95,40 @@ export const METRIC_KEYS = [
 ] as const;
 export type MetricKey = (typeof METRIC_KEYS)[number];
 
+/**
+ * A small request-flow diagram: steps drawn in order with arrows between them
+ * (left to right on wide screens, top to bottom on phones). `broken` describes the
+ * state after the misconfiguration, so one component draws every concept (R6.4).
+ */
+export interface DiagramStep {
+  id: string;
+  label: string;
+  sub?: string;
+}
+
+export interface DiagramSpec {
+  steps: DiagramStep[];
+  /** Optional label for each arrow; index i is the arrow from steps[i] to steps[i + 1]. */
+  links?: (string | null)[];
+  broken: {
+    /** Steps that fail or become unreachable. */
+    down?: string[];
+    /** Arrow indexes that stop carrying traffic. */
+    cut?: number[];
+    /** Replacement sub-labels in the broken state (step id → text). */
+    sub?: Record<string, string>;
+    /** One-line caption shown under the broken diagram. */
+    note: string;
+  };
+}
+
 export interface ConceptDef {
   id: string;
   pillar: PillarId;
   title: string;
   /** Plain-English mental model, at most about 120 words. */
   mentalModel: string;
-  /** Key into the map of small SVG diagram components. */
-  diagram: string;
+  diagram: DiagramSpec;
   breaks: { toggleLabel: string; whatBreaks: string; mechanism: string };
   check: QuizQuestion;
   links: { drills: string[]; missions: string[] };
@@ -137,17 +163,32 @@ export interface BlastScenario {
   saferAlternative: string;
 }
 
-export interface CommandDrill {
+export interface CommandDrill<W = unknown> {
   id: string;
+  title: string;
   goal: string;
-  context?: EnvId;
-  chips: string[];
+  /** kube context for the drill World. Commands without --context use it. */
+  context: EnvId;
+  /**
+   * Accepted commands. After normalization they must match exactly, except that
+   * `<pod>` is the drill's subject pod and `<any>` matches any single token.
+   */
   accepted: string[];
-  /** Normalized wrong command → why it does not answer the goal. */
-  wrong: Record<string, string>;
-  /** Which output field answers the goal. */
+  /** Clickable suggestions (hidden in Hardcore Mode). `<pod>` is filled in. */
+  chips: string[];
+  /** Plausible wrong commands and why they do not answer the goal. */
+  wrong: { command: string; why: string }[];
+  /** Which part of the output answers the goal. */
   readOutput: string;
-  worldSetup?: FaultId[];
+  /** Builds the drill's World. */
+  world: {
+    faults?: FaultId[];
+    setup?(w: W): void;
+    /** Ticks simulated after setup so the symptom is visible. */
+    ticks?: number;
+  };
+  /** The pod `<pod>` refers to: prefers a restarted pod of this workload. */
+  pod?: { workload: string };
   hints: HintSet;
 }
 

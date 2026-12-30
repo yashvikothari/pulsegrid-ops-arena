@@ -1,13 +1,16 @@
 /**
- * Mission registry (design.md §11–12). Missions 1–3 are added in task group 15.
+ * Mission registry (design.md §11–12).
  * The engine only reads missions through this registry, so it has no mission-specific code.
  */
 import type { ActionLogEntry, World } from '../../sim/world/types';
 import type { MissionDef } from '../../types/content';
+import { m1 } from './m1-selfheal-trap';
+import { m2 } from './m2-cni-split';
+import { m3 } from './m3-cdn-storm';
 
 export type Mission = MissionDef<World, ActionLogEntry>;
 
-const registry: Mission[] = [];
+const registry: Mission[] = [m1, m2, m3];
 
 export function listMissions(): readonly Mission[] {
   return registry;
@@ -28,25 +31,3 @@ export function registerMission(def: Mission): () => void {
     if (i >= 0) registry.splice(i, 1);
   };
 }
-
-/** Shown on the mission list until each mission's data file lands. */
-export const PLANNED_MISSIONS = [
-  {
-    number: 1,
-    title: 'GitOps selfHeal Rollback Trap',
-    sub: 'plus a stuck Blue-Green rollout',
-    parMttrSec: 360,
-  },
-  {
-    number: 2,
-    title: 'Flannel vs Cilium NetworkPolicy Split',
-    sub: 'plus stage memory overcommit',
-    parMttrSec: 480,
-  },
-  {
-    number: 3,
-    title: 'CDN 504 Image Storm',
-    sub: 'cache key, S3 latency, Traefik, WAF, and a dev crawler',
-    parMttrSec: 600,
-  },
-] as const;

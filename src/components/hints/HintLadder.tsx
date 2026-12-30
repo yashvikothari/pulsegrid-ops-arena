@@ -88,7 +88,7 @@ export function HintLadder({
                 'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm ring-1 ring-inset',
                 unlocked
                   ? 'text-amber-200 ring-amber-800 hover:bg-amber-950/40'
-                  : 'cursor-not-allowed text-slate-500 ring-slate-800',
+                  : 'cursor-not-allowed text-slate-400 ring-slate-800',
               )}
             >
               {unlocked ? <Lightbulb size={16} aria-hidden /> : <Lock size={16} aria-hidden />}

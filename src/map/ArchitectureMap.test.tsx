@@ -82,4 +82,19 @@ describe('ArchitectureMap (R11)', () => {
     await user.click(screen.getByRole('button', { name: 'Fit map' }));
     expect(g()).toBe('translate(0 0) scale(1)');
   });
+
+  it('labels stage as Calico and prod as Cilium, matching the clusters', () => {
+    const { container } = render(<ArchitectureMap onSelect={() => {}} />);
+    expect(container.querySelector('[data-node="cluster-stage"]')).toHaveTextContent('Calico');
+    expect(container.querySelector('[data-node="cluster-prod"]')).toHaveTextContent('Cilium');
+    expect(useSimStore.getState().world.clusters.stage.cni).toBe('calico');
+    expect(useSimStore.getState().world.clusters.prod.cni).toBe('cilium');
+  });
+
+  it('draws edges as routed paths that stop at the node rings', () => {
+    const { container } = render(<ArchitectureMap onSelect={() => {}} />);
+    expect(container.querySelectorAll('path[data-edge]')).toHaveLength(MAP_EDGES.length);
+    const label = container.querySelector('[data-node="traefik"] text[font-size="12"]');
+    expect(label).toHaveAttribute('paint-order', 'stroke');
+  });
 });

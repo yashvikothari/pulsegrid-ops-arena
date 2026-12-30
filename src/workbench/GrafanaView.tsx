@@ -322,7 +322,7 @@ export function GrafanaView() {
           </ResponsiveContainer>
         </Panel>
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-400">
         Burn rate = error rate ÷ (1 − 0.999). At 14.4x a 30-day budget is gone in about 2 days. Each
         tick counts as 2 simulated minutes against the budget.
       </p>

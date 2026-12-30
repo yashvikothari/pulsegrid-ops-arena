@@ -39,7 +39,7 @@ async function startIncident() {
 }
 
 describe('mission list (R20.4)', () => {
-  it('lists registered missions with best results and upcoming ones', async () => {
+  it('lists every registered mission with its best result', async () => {
     useProgressStore.setState({
       missionBests: { 'fixture-scale': { rank: 'A', mttrSec: 95, completedAt: 1 } },
     });
@@ -50,7 +50,15 @@ describe('mission list (R20.4)', () => {
       'href',
       '/missions/fixture-scale',
     );
-    expect(screen.getAllByText('Coming next')).toHaveLength(2);
+    for (const t of [
+      'GitOps selfHeal Rollback Trap',
+      'Flannel vs Calico NetworkPolicy Split',
+      'CDN 504 Image Storm',
+    ]) {
+      expect(screen.getByRole('heading', { level: 2, name: t })).toBeInTheDocument();
+    }
+    expect(screen.getAllByText('Not completed')).toHaveLength(3);
+    expect(screen.queryByText('Coming next')).toBeNull();
   });
 });
 
@@ -117,5 +125,20 @@ describe('mission flow (task 14.3, 14.4)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Mission not found' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('real missions are playable', () => {
+  it('Mission 3 opens with its briefing and live objectives', async () => {
+    const user = userEvent.setup();
+    renderAt('/missions/m3-cdn-storm');
+    const brief = await screen.findByRole('dialog', { name: 'Mission 3: CDN 504 Image Storm' });
+    await user.click(within(brief).getByRole('button', { name: /Start incident/ }));
+    expect(screen.getByText('CDN cache hit at or above 85%')).toBeInTheDocument();
+    expect(useSimStore.getState().world.mission).toMatchObject({
+      id: 'm3-cdn-storm',
+      status: 'active',
+    });
+    expect(useSimStore.getState().world.metrics.edge.hitPct).toBeLessThan(20);
   });
 });
