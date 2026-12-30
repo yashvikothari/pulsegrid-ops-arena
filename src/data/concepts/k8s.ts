@@ -358,7 +358,10 @@ export const k8sConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['blast.pvc-delete'], missions: [] },
+    links: {
+      drills: ['blast.pvc-delete', 'blast.retain-pv-orphan'],
+      missions: ['m4-storage-bill'],
+    },
   },
   {
     id: 'k8s.pdb',

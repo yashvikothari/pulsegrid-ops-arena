@@ -213,7 +213,10 @@ export const gitopsConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['blast.next-public-env'], missions: [] },
+    links: {
+      drills: ['blast.next-public-env', 'tracer.secret-rotation', 'blast.secret-no-restart'],
+      missions: ['m7-drift-audit'],
+    },
   },
   {
     id: 'gitops.rolling-vs-bluegreen',

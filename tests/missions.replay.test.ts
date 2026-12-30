@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { getMission, listMissions, type Mission } from '../src/data/missions';
 import { M1_BAD_SHA } from '../src/data/missions/m1-selfheal-trap';
+import { M4_LIVE_PVC, M4_ORPHANS } from '../src/data/missions/m4-storage-bill';
+import { NOISY } from '../src/data/missions/m6-missing-slo';
+import { M7_ROTATED_TOKEN } from '../src/data/missions/m7-drift-audit';
+import { lastRun } from '../src/sim/controllers/jobs';
+import {
+  ANSIBLE_HOST_VARS_PATH,
+  BASELINE_UFW,
+  PROMETHEUS_PATH,
+  renderHostVars,
+  renderPrometheus,
+} from '../src/sim/world/opsConfig';
 import { runScript } from '../src/sim/mission/replay';
 import { createMissionWorld } from '../src/sim/mission/setup';
 import { validateHintSet, validateQuiz } from '../src/data/validate';
@@ -13,11 +24,15 @@ const mission = (id: string): Mission => {
 };
 
 describe('mission catalogue (R16.1)', () => {
-  it('registers Missions 1–3 with complete hints and checkpoints', () => {
+  it('registers Missions 1–7 with complete hints and checkpoints', () => {
     expect(listMissions().map((m) => m.id)).toEqual([
       'm1-selfheal-trap',
       'm2-cni-split',
       'm3-cdn-storm',
+      'm4-storage-bill',
+      'm5-bloat-hunt',
+      'm6-missing-slo',
+      'm7-drift-audit',
     ]);
     for (const m of listMissions()) {
       expect(m.objectives.flatMap((o) => validateHintSet(o.hints, `${m.id}/${o.id}`))).toEqual([]);
@@ -205,5 +220,221 @@ describe('Mission 3: CDN storm (R19)', () => {
     expect(runScript(m, m.solutionScript).postmortem?.credits).toEqual([
       'Blocked the dev crawler with Bot management (contributing factor)',
     ]);
+  });
+});
+
+/** Labels of anti-patterns the runtime flagged, whether or not the mission was then won. */
+const flagged = (m: Mission, lines: string[]) => {
+  const ids = Object.keys(
+    runScript(m, [...lines, ...m.solutionScript]).world.mission?.antiPatterns ?? {},
+  );
+  return m.antiPatterns.filter((a) => ids.includes(a.id)).map((a) => a.label);
+};
+
+describe('Mission 4: Phantom Storage Bill', () => {
+  const m = mission('m4-storage-bill');
+
+  it('starts with the quota monitor failing, hidden noncurrent data, and five orphan claims', () => {
+    const { world } = createMissionWorld(m, 4);
+    const cj = world.clusters.prod.cronJobs['bucket-quota-monitor'];
+    expect(cj && lastRun(cj)?.status).toBe('Failed');
+    expect(world.argo.apps['platform-jobs-prod']?.health).toBe('Degraded');
+    expect(world.metrics.storage.noncurrentGb).toBeGreaterThan(2000);
+    expect(world.clusters.prod.pvcs.filter((p) => p.usedBy === null)).toHaveLength(5);
+    expect(world.metrics.storage.orphanGi).toBe(140);
+  });
+
+  it('credits reading the CronJob logs and listing versions', () => {
+    expect(runScript(m, m.solutionScript).postmortem?.credits).toEqual([
+      'Read the failing CronJob logs first',
+      'Listed object versions to find the hidden data',
+    ]);
+  });
+
+  it('deleting a Retain claim without handling the PV leaves Released PVs and the objective unmet', () => {
+    const r = runScript(
+      m,
+      m.solutionScript.filter((l) => !l.includes('patch pv')),
+      { settleTicks: 8 },
+    );
+    expect(r.world.mission?.status).toBe('active');
+    expect(r.world.clusters.prod.pvs.filter((v) => v.status === 'Released')).toHaveLength(3);
+  });
+
+  it('the long path (delete claim, then PV, then cloud volume) also wins', () => {
+    const retain = M4_ORPHANS.filter((o) => o.policy === 'Retain');
+    const lines = [
+      ...m.solutionScript.filter(
+        (l) =>
+          !l.includes('patch pv') &&
+          !retain.some((o) => l.endsWith(`delete pvc ${o.pvc}`)) &&
+          l !== 'tick 3',
+      ),
+      ...retain.flatMap((o, i) => [
+        `kubectl --context=prod delete pvc ${o.pvc}`,
+        `kubectl --context=prod delete pv ${o.pv}`,
+        `aws ec2 delete-volume --volume-id vol-sim-prod-m4${i + 1}`,
+      ]),
+    ];
+    const r = runScript(m, lines);
+    expect(r.errors).toEqual([]);
+    expect(r.postmortem?.rank).toBe('S');
+  });
+
+  it('traps: deleting the live v2 claim, suspending versioning', () => {
+    expect(flagged(m, [`kubectl --context=prod delete pvc ${M4_LIVE_PVC}`])).toContain(
+      'Deleted a PVC that a pod still mounts',
+    );
+    expect(
+      flagged(m, [
+        'aws s3api put-bucket-versioning --bucket pulsegrid-backups --versioning-configuration Status=Suspended',
+      ]),
+    ).toContain('Suspended versioning on the backup bucket');
+  });
+});
+
+describe('Mission 5: Zero-Trust Bloat Hunt', () => {
+  const m = mission('m5-bloat-hunt');
+
+  it('blocks direct 5432 and shows dev bloated while prod is healthy', () => {
+    const r = runScript(
+      m,
+      ['psql -h 10.50.5.20 -p 5432 -c "SELECT 1"', ...m.solutionScript.slice(0, 5)],
+      { settleTicks: 0 },
+    );
+    const t = r.transcript.join('\n');
+    expect(t).toContain('Direct port 5432 is blocked by the security group');
+    const dev = t.slice(t.indexOf('-- pg-dev'), t.indexOf('-- pg-prod'));
+    const prod = t.slice(t.indexOf('-- pg-prod'));
+    expect(Number(/feed_events \|[^|]*\|[^|]*\|\s*([\d.]+)/.exec(dev)?.[1])).toBeGreaterThan(30);
+    expect(Number(/feed_events \|[^|]*\|[^|]*\|\s*([\d.]+)/.exec(prod)?.[1])).toBeLessThan(10);
+  });
+
+  it('starts yellow with unassigned replicas', () => {
+    const r = runScript(
+      m,
+      [
+        'kubectl --context=prod exec deploy/search-idx -- curl -s http://opensearch:9200/_cluster/health',
+      ],
+      { settleTicks: 0 },
+    );
+    expect(r.transcript.join('\n')).toContain('"status": "yellow"');
+  });
+
+  it('traps: maintenance on prod, VACUUM FULL, deleting an index', () => {
+    expect(flagged(m, ['tsh login', 'psql -c "VACUUM feed_events"'])).toContain(
+      'Ran maintenance on healthy prod',
+    );
+    expect(
+      flagged(m, [
+        'tsh login',
+        'tsh proxy db --tunnel --port 15432 pg-dev',
+        'psql -h localhost -p 15432 -c "VACUUM FULL feed_events"',
+      ]),
+    ).toContain('Used VACUUM FULL');
+    expect(
+      flagged(m, [
+        'kubectl --context=prod exec deploy/search-idx -- curl -s -X DELETE http://opensearch:9200/search-audit',
+      ]),
+    ).toContain('Deleted an OpenSearch index to make the cluster green');
+  });
+});
+
+describe('Mission 6: Missing 30-Day SLO', () => {
+  const m = mission('m6-missing-slo');
+
+  it('starts with ~25 days retention, a timed-out tile, and a negative reported budget', () => {
+    const { world } = createMissionWorld(m, 6);
+    expect(world.metrics.obs.retentionDays).toBeGreaterThan(23);
+    expect(world.metrics.obs.retentionDays).toBeLessThan(27);
+    expect(world.metrics.obs.sloQuerySec).toBeGreaterThan(30);
+    expect(world.metrics.slo.reportedBudgetPct).toBeLessThan(0);
+    expect(world.metrics.slo.budgetRemainingPct).toBeGreaterThan(70);
+  });
+
+  it('a committed fix does nothing until Ansible applies it', () => {
+    const lines = m.solutionScript.filter(
+      (l) => !l.includes('systemctl start') && !l.startsWith('tick'),
+    );
+    const r = runScript(m, lines, { settleTicks: 0 });
+    expect(r.world.tick - (r.world.vms['obs-vm-01']?.reconcile.lastRunTick ?? 0)).toBeLessThan(10);
+    expect(r.world.mission?.status).toBe('active');
+    expect(r.world.obs.prometheus.dropMetrics).toEqual([]);
+  });
+
+  it('traps: raising the size cap or dropping the SLO source metric', () => {
+    const bigger = renderPrometheus({ timeCapDays: 180, sizeCapGb: 400 });
+    expect(
+      flagged(m, [
+        `ui:${JSON.stringify({ type: 'git/commitAndPush', path: PROMETHEUS_PATH, content: bigger, message: 'more disk' })}`,
+      ]),
+    ).toContain('Raised the TSDB size cap');
+    const dropAll = renderPrometheus({
+      timeCapDays: 180,
+      sizeCapGb: 80,
+      drops: { 'otel-gateway-spanmetrics': [NOISY[1], 'traces_spanmetrics_calls_total'] },
+    });
+    expect(
+      flagged(m, [
+        `ui:${JSON.stringify({ type: 'git/commitAndPush', path: PROMETHEUS_PATH, content: dropAll, message: 'drop' })}`,
+      ]),
+    ).toContain('Dropped the metric the SLO is built from');
+  });
+});
+
+describe('Mission 7: Drift & Secret Audit', () => {
+  const m = mission('m7-drift-audit');
+
+  it('starts with 401s, a plaintext webhook in git, and stage OTLP blocked', () => {
+    const { world } = createMissionWorld(m, 7);
+    expect(world.metrics.services.prod['notify-svc'].errorRate).toBeGreaterThan(0.9);
+    expect(world.metrics.obs.blockedExportEnvs).toEqual(['stage']);
+    expect(world.clusters.prod.cronJobs['notify-digest']?.webhookUrl).toContain(
+      'hooks.dev.pulsegrid.sim',
+    );
+  });
+
+  it('patching the Secret without a restart is not enough', () => {
+    const r = runScript(
+      m,
+      [
+        `kubectl --context=prod patch secret notify-webhook -p '${JSON.stringify({ stringData: { token: M7_ROTATED_TOKEN } })}'`,
+        'tick 4',
+      ],
+      { settleTicks: 0 },
+    );
+    expect(r.world.metrics.services.prod['notify-svc'].errorRate).toBeGreaterThan(0.9);
+  });
+
+  it('a hand-made UFW rule works until the next reconcile, and is flagged', () => {
+    const allow =
+      'tsh ssh obs-vm-01 -- sudo ufw allow from 10.50.2.0/24 to any port 4317 proto tcp';
+    let r = runScript(m, ['tsh login', allow], { settleTicks: 0 });
+    expect(r.world.metrics.obs.blockedExportEnvs).toEqual([]);
+    r = runScript(m, ['tsh login', allow, 'tick 12'], { settleTicks: 0 });
+    expect(r.world.metrics.obs.blockedExportEnvs).toEqual(['stage']);
+    expect(r.world.vms['obs-vm-01']?.reconcile.log.join('\n')).toContain(
+      'removed rules not in git',
+    );
+    expect(flagged(m, ['tsh login', allow])).toContain('Edited the firewall by hand on the VM');
+  });
+
+  it('traps: stopping the reconcile loop or committing the token', () => {
+    expect(
+      flagged(m, [
+        'tsh login',
+        'tsh ssh obs-vm-01 -- sudo systemctl stop ansible-reconcile',
+        'tsh ssh obs-vm-01 -- sudo systemctl enable ansible-reconcile',
+      ]),
+    ).toContain('Stopped the Ansible reconcile loop');
+    const leaky = renderHostVars(BASELINE_UFW).replace(
+      'ufw_rules:',
+      `# token ${M7_ROTATED_TOKEN}\nufw_rules:`,
+    );
+    expect(
+      flagged(m, [
+        `ui:${JSON.stringify({ type: 'git/commitAndPush', path: ANSIBLE_HOST_VARS_PATH, content: leaky, message: 'oops' })}`,
+      ]),
+    ).toContain('Committed a credential to git');
   });
 });

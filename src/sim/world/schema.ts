@@ -60,6 +60,8 @@ export const podSchema = z.object({
   startedTick: int,
   cpuM: num,
   memMi: num,
+  /** Secret values the container read at start (`secret/key` → value). Env vars never change later. */
+  secretValues: z.record(z.string(), z.string()).default({}),
 });
 
 export const replicaSetSchema = z.object({
@@ -122,6 +124,10 @@ export const workloadSchema = z.object({
   dependsOn: z.array(dependencySchema),
   port: int,
   createdTick: int,
+  /** Environment variables filled from Secrets when a container starts. */
+  secretRefs: z
+    .array(z.object({ env: z.string(), secretName: z.string(), key: z.string() }))
+    .default([]),
 });
 
 export const peerSchema = z.object({
@@ -146,6 +152,52 @@ export const pvcSchema = z.object({
   reclaimPolicy: z.enum(['Retain', 'Delete']),
   volume: z.string(),
   createdTick: int,
+  /** Workload whose pods mount this claim, or null when nothing uses it. */
+  usedBy: workloadNameSchema.nullable().default(null),
+  status: z.enum(['Bound', 'Terminating']).default('Bound'),
+});
+
+export const pvSchema = z.object({
+  name: z.string(),
+  capacityGi: num,
+  storageClass: z.string(),
+  reclaimPolicy: z.enum(['Retain', 'Delete']),
+  status: z.enum(['Bound', 'Released']),
+  /** `namespace/name` of the claim. Kept on Released volumes so you can see where they came from. */
+  claim: z.string(),
+  createdTick: int,
+});
+
+export const jobRunSchema = z.object({
+  id: int,
+  tick: int,
+  status: z.enum(['Succeeded', 'Failed']),
+  durationSec: num,
+  log: z.array(z.string()),
+});
+
+export const cronJobSchema = z.object({
+  name: z.string(),
+  namespace: z.string(),
+  schedule: z.string(),
+  task: z.enum(['pg-dump', 's3-retention', 's3-quota-scan', 'webhook-digest']),
+  bucket: z.string().optional(),
+  keepDays: int.optional(),
+  timeoutSeconds: int.optional(),
+  webhookUrl: z.string().optional(),
+  webhookSecretRef: z.object({ name: z.string(), key: z.string() }).optional(),
+  suspend: z.boolean(),
+  lastScheduleTick: int.nullable(),
+  /** Newest last, at most 5. */
+  runs: z.array(jobRunSchema),
+  createdTick: int,
+});
+
+export const secretSchema = z.object({
+  data: z.record(z.string(), z.string()),
+  rev: int,
+  createdTick: int,
+  updatedTick: int,
 });
 
 export const pdbSchema = z.object({
@@ -166,7 +218,10 @@ export const clusterSchema = z.object({
   workloads: fullRecord(WORKLOAD_NAMES, workloadSchema),
   networkPolicies: z.array(networkPolicySchema),
   pvcs: z.array(pvcSchema),
+  pvs: z.array(pvSchema).default([]),
   pdbs: z.array(pdbSchema),
+  cronJobs: z.record(z.string(), cronJobSchema).default({}),
+  secrets: z.record(z.string(), secretSchema).default({}),
   /** Small fixed rates for non-prod; prod traffic comes from world.traffic. */
   dynamicRps: num,
 });
@@ -225,7 +280,9 @@ export const gitSchema = z.object({
 export const argoAppSchema = z.object({
   name: z.string(),
   env: envSchema,
-  workload: workloadNameSchema,
+  /** 'workload' apps own one Deployment or Rollout; 'jobs' apps own the env's CronJobs. */
+  kind: z.enum(['workload', 'jobs']).default('workload'),
+  workload: workloadNameSchema.optional(),
   path: z.string(),
   autoSync: z.boolean(),
   selfHeal: z.boolean(),
@@ -248,6 +305,14 @@ export const bucketSchema = z.object({
   versioning: z.enum(['Enabled', 'Suspended', 'Disabled']),
   /** Newest version first. */
   objects: z.record(z.string(), z.array(s3VersionSchema)),
+  /** Older history summarized as counts (too many objects to list one by one). */
+  archive: z
+    .object({ noncurrentVersions: int, noncurrentGb: num, deleteMarkers: int })
+    .default({ noncurrentVersions: 0, noncurrentGb: 0, deleteMarkers: 0 }),
+  lifecycle: z
+    .object({ noncurrentDays: int.nullable(), expiredObjectDeleteMarker: z.boolean() })
+    .nullable()
+    .default(null),
 });
 
 export const tableSchema = z.object({
@@ -257,16 +322,39 @@ export const tableSchema = z.object({
   lastAutovacuumTick: int.nullable(),
 });
 
+export const indexSchema = z.object({
+  name: z.string(),
+  table: z.string(),
+  scans: int,
+  sizeMb: num,
+  /** Share of the index that is dead entries. */
+  bloatPct: num,
+});
+
+export const databaseSchema = z.object({
+  autovacuum: z.boolean(),
+  tables: z.array(tableSchema),
+  indexes: z.array(indexSchema),
+});
+
 export const dataSchema = z.object({
   postgres: z.object({
     autovacuum: z.boolean(),
     tables: z.array(tableSchema),
+    indexes: z.array(indexSchema).default([]),
     maxConnections: int,
   }),
+  /** Non-prod databases reachable through Teleport (pg-dev, pg-stage). */
+  databases: z.record(z.string(), databaseSchema).default({}),
   pgbouncer: z.object({ poolMode: z.enum(['transaction', 'session']), defaultPoolSize: int }),
   stunnel: z.object({ up: z.boolean() }),
   redis: z.object({ maxMemMb: num }),
-  opensearch: z.object({ nodes: int, replicas: int, primaryShards: int }),
+  opensearch: z.object({
+    nodes: int,
+    replicas: int,
+    primaryShards: int,
+    indices: z.array(z.string()).default(['posts-v2', 'users-v1', 'search-audit']),
+  }),
   s3: fullRecord(S3_BUCKETS, bucketSchema),
 });
 
@@ -286,8 +374,34 @@ export const obsSchema = z.object({
     timeCapDays: num,
     bytesPerSeriesPerDay: num,
     cardinalityLeak: z.boolean(),
+    /** Metric families with their own series counts (on top of baselineSeries). */
+    families: z.array(z.object({ name: z.string(), series: num })).default([]),
+    /** Metric names dropped by metric_relabel_configs. */
+    dropMetrics: z.array(z.string()).default([]),
   }),
   otel: z.object({ tailSampling: z.boolean(), keepPct: num }),
+  /** Value of the `sampling_baseline` recording rule (fraction of OK traces kept). */
+  samplingBaseline: num.default(0.1),
+});
+
+export const ufwRuleSchema = z.object({
+  port: int,
+  proto: z.enum(['tcp', 'udp']),
+  from: z.string(),
+});
+
+export const vmSchema = z.object({
+  name: z.string(),
+  ip: z.string(),
+  ufw: z.array(ufwRuleSchema),
+  reconcile: z.object({
+    enabled: z.boolean(),
+    everyTicks: int,
+    lastRunTick: int,
+    /** Set by `systemctl start`; the next tick runs the playbook. */
+    runRequested: z.boolean(),
+    log: z.array(z.string()),
+  }),
 });
 
 export const eventSchema = z.object({
@@ -348,9 +462,28 @@ export const metricsSchema = z.object({
   }),
   env: fullRecord(ENVS, envMetricsSchema),
   services: fullRecord(ENVS, fullRecord(WORKLOAD_NAMES, serviceMetricsSchema)),
-  slo: z.object({ target: num, errorRatePct: num, burnRate: num, budgetRemainingPct: num }),
+  slo: z.object({
+    target: num,
+    errorRatePct: num,
+    burnRate: num,
+    budgetRemainingPct: num,
+    /** What the SLO dashboard shows after the sampling_baseline correction. */
+    reportedBudgetPct: num.default(100),
+  }),
   data: z.object({ dbLatencyMs: num, maxDeadRatio: num, pgConnections: num }),
-  obs: z.object({ series: num, retentionDays: num, tsdbSizeGb: num, obsMemPct: num }),
+  obs: z.object({
+    series: num,
+    retentionDays: num,
+    tsdbSizeGb: num,
+    obsMemPct: num,
+    /** Seconds the 30-day SLO tile query takes (Grafana gives up at 30). */
+    sloQuerySec: num.default(0),
+    /** Environments whose OTLP exports the Obs-VM firewall drops. */
+    blockedExportEnvs: z.array(envSchema).default([]),
+  }),
+  storage: z
+    .object({ backupsGb: num, noncurrentGb: num, orphanGi: num })
+    .default({ backupsGb: 0, noncurrentGb: 0, orphanGi: 0 }),
   egressErrorRps: num,
 });
 
@@ -392,7 +525,30 @@ export const worldSchema = z.object({
     tshLoggedIn: z.boolean(),
     tshExpiresTick: int.nullable(),
     tshDb: z.string().nullable(),
+    /** Local `tsh proxy db` tunnels: port → database. */
+    dbTunnels: z.record(z.string(), z.string()).default({}),
   }),
+  vms: z.record(z.string(), vmSchema).default({}),
+  /** Cloud block volumes behind PersistentVolumes. 'available' means attached to nothing. */
+  volumes: z
+    .record(
+      z.string(),
+      z.object({
+        env: envSchema,
+        sizeGi: num,
+        state: z.enum(['in-use', 'available']),
+        pv: z.string().nullable(),
+        createdTick: int,
+      }),
+    )
+    .default({}),
+  /** External providers that check a credential (provider → which secret key it accepts). */
+  external: z
+    .record(
+      z.string(),
+      z.object({ env: envSchema, secretName: z.string(), key: z.string(), accepts: z.string() }),
+    )
+    .default({}),
   slo: z.object({ target: num, budgetConsumed: num }),
   metrics: metricsSchema,
   events: z.array(eventSchema),

@@ -4,6 +4,9 @@ import type {
   argoAppSchema,
   bucketSchema,
   clusterSchema,
+  cronJobSchema,
+  pvSchema,
+  vmSchema,
   commitSchema,
   edgeSchema,
   eventSchema,
@@ -39,5 +42,8 @@ export type Bucket = z.infer<typeof bucketSchema>;
 export type SimEvent = z.infer<typeof eventSchema>;
 export type ActionLogEntry = z.infer<typeof actionLogEntrySchema>;
 export type MetricSnapshot = z.infer<typeof metricsSchema>;
+export type CronJob = z.infer<typeof cronJobSchema>;
+export type PersistentVolume = z.infer<typeof pvSchema>;
+export type Vm = z.infer<typeof vmSchema>;
 export type MissionRuntime = z.infer<typeof missionRuntimeSchema>;
 export type Health = 'healthy' | 'degraded' | 'down';

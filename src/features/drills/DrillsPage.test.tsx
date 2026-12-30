@@ -20,12 +20,12 @@ beforeEach(() => {
 });
 
 describe('drills hub', () => {
-  it('lists 5 tracer, 10 blast, and 8 command drills', async () => {
+  it('lists 10 tracer, 15 blast, and 12 command drills', async () => {
     renderAt('/drills');
     await screen.findByRole('heading', { level: 1, name: 'Fundamental Drills' });
-    expect(screen.getByText('0/5 done')).toBeInTheDocument();
     expect(screen.getByText('0/10 done')).toBeInTheDocument();
-    expect(screen.getByText('0/8 done')).toBeInTheDocument();
+    expect(screen.getByText('0/15 done')).toBeInTheDocument();
+    expect(screen.getByText('0/12 done')).toBeInTheDocument();
   });
 });
 

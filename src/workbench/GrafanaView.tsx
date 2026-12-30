@@ -66,6 +66,7 @@ interface Row {
   e5xx: number;
   e504: number;
   budget: number;
+  reported: number;
   burn: number;
 }
 
@@ -80,6 +81,7 @@ function toRow(m: MetricSnapshot, env: EnvId, svc: WorkloadName): Row {
     e5xx: Number(m.env[env].rate5xxPct.toFixed(2)),
     e504: Number(m.env[env].rate504Pct.toFixed(2)),
     budget: Number(m.slo.budgetRemainingPct.toFixed(2)),
+    reported: Number(m.slo.reportedBudgetPct.toFixed(2)),
     burn: Number(m.slo.burnRate.toFixed(2)),
   };
 }
@@ -295,7 +297,12 @@ export function GrafanaView() {
             <LineChart data={rows} margin={{ top: 4, right: 0, bottom: 0, left: -16 }}>
               <CartesianGrid stroke="#1e293b" vertical={false} />
               <XAxis dataKey="t" {...AXIS} minTickGap={24} />
-              <YAxis yAxisId="budget" {...AXIS} domain={[0, 100]} width={48} />
+              <YAxis
+                yAxisId="budget"
+                {...AXIS}
+                domain={[(min: number) => Math.min(0, Math.floor(min)), 100]}
+                width={48}
+              />
               <YAxis
                 yAxisId="burn"
                 orientation="right"
@@ -316,6 +323,7 @@ export function GrafanaView() {
                   position: 'insideTopRight',
                 }}
               />
+              {line('reported', '#fbbf24', 'dashboard (recording rule) %', 'budget')}
               {line('budget', '#34d399', 'budget left %', 'budget')}
               {line('burn', '#fb7185', 'burn rate', 'burn')}
             </LineChart>

@@ -1,5 +1,6 @@
 /** Read-only views over the World (design.md §6, §8.4). */
-import { computeDrift, liveValues, type DriftItem } from '../controllers/apply';
+import { liveValues, type DriftItem } from '../controllers/apply';
+import { desiredOf, driftOf } from '../controllers/appSource';
 import { canReach, readyPods, servingPods } from '../controllers/kube';
 import type { MapNodeId } from '../../types/content';
 import { fileAt } from './git';
@@ -23,15 +24,15 @@ export function desiredFor(
 
 export function liveFor(w: World, appName: string): AppValues | undefined {
   const app = w.argo.apps[appName];
-  if (!app) return undefined;
+  if (!app?.workload) return undefined;
   return liveValues(w.clusters[app.env], app.workload);
 }
 
+/** Fields where live state differs from git, for any app kind. */
 export function drift(w: World, appName: string): DriftItem[] {
-  const desired = desiredFor(w, appName);
-  const live = liveFor(w, appName);
-  if (!desired.ok || !live) return [];
-  return computeDrift(desired.values, live);
+  const app = w.argo.apps[appName];
+  if (!app) return [];
+  return driftOf(w, app, desiredOf(w, app));
 }
 
 export function appsForEnv(w: World, env: EnvId): ArgoApp[] {
@@ -224,11 +225,30 @@ export function nodeHealth(w: World): Record<MapNodeId, NodeStatus> {
       ],
     },
     s3: {
-      health: prod.s3FetchMs > 1000 ? 'degraded' : 'healthy',
-      reason: prod.s3FetchMs > 1000 ? 'Slow fetches under heavy origin load' : 'Healthy',
-      metrics: [['Fetch p99', ms(prod.s3FetchMs)]],
+      health: prod.s3FetchMs > 1000 || m.storage.noncurrentGb > 500 ? 'degraded' : 'healthy',
+      reason:
+        prod.s3FetchMs > 1000
+          ? 'Slow fetches under heavy origin load'
+          : m.storage.noncurrentGb > 500
+            ? `Backups: ${m.storage.noncurrentGb.toFixed(0)} GB of noncurrent versions`
+            : 'Healthy',
+      metrics: [
+        ['Fetch p99', ms(prod.s3FetchMs)],
+        ['Backups', `${m.storage.backupsGb.toFixed(0)} GB`],
+      ],
     },
-    otel: ok([['Tail sampling', w.obs.otel.tailSampling ? `keep ${w.obs.otel.keepPct}%` : 'off']]),
+    otel: {
+      health: m.obs.blockedExportEnvs.length > 0 ? 'degraded' : 'healthy',
+      reason:
+        m.obs.blockedExportEnvs.length > 0
+          ? `No OTLP from ${m.obs.blockedExportEnvs.join(', ')} (Obs-VM firewall)`
+          : 'Receiving OTLP',
+      metrics: [
+        ['Tail sampling', w.obs.otel.tailSampling ? `keep ${w.obs.otel.keepPct}%` : 'off'],
+        ['sampling_baseline', String(w.obs.samplingBaseline)],
+      ],
+    },
+
     prometheus: {
       health: retentionShort ? 'degraded' : 'healthy',
       reason: retentionShort
@@ -242,7 +262,19 @@ export function nodeHealth(w: World): Record<MapNodeId, NodeStatus> {
     },
     loki: ok([['Ingest', 'normal']]),
     tempo: ok([['Traces', 'sampled']]),
-    grafana: ok([['Dashboards', '4']]),
+    grafana: {
+      health: m.obs.sloQuerySec >= 30 || m.slo.reportedBudgetPct < 0 ? 'degraded' : 'healthy',
+      reason:
+        m.obs.sloQuerySec >= 30
+          ? '30-day SLO tile times out'
+          : m.slo.reportedBudgetPct < 0
+            ? 'SLO dashboard shows a negative budget'
+            : 'Dashboards loading',
+      metrics: [
+        ['30d SLO query', `${m.obs.sloQuerySec.toFixed(0)} s`],
+        ['Budget (dashboard)', pct(m.slo.reportedBudgetPct)],
+      ],
+    },
   };
 }
 

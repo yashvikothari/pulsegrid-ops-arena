@@ -97,10 +97,10 @@ describe('Lab concepts (R6, Appendix A)', () => {
 });
 
 describe('drills (R7–R9)', () => {
-  it('has 5 tracer, 10 blast, and 8 command drills', () => {
-    expect(tracerScenarios).toHaveLength(5);
-    expect(blastScenarios).toHaveLength(10);
-    expect(commandDrills).toHaveLength(8);
+  it('has 10 tracer, 15 blast, and 12 command drills', () => {
+    expect(tracerScenarios).toHaveLength(10);
+    expect(blastScenarios).toHaveLength(15);
+    expect(commandDrills).toHaveLength(12);
   });
 
   it('tracer paths only use defined hops and have at least two distractors', () => {

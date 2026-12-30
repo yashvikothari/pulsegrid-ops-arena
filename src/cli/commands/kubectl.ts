@@ -20,6 +20,16 @@ import {
   selectorApp,
 } from './common';
 import { podLogs } from './logs';
+import {
+  createJob,
+  deleteExtra,
+  describeExtra,
+  EXTRA_ALIASES,
+  getExtra,
+  logsExtra,
+  opensearchCurl,
+  patchSecret,
+} from './kubectlExtra';
 import { rolloutsCommand } from './rollouts';
 
 export const RESOURCE_ALIASES: Record<string, string> = {
@@ -56,6 +66,7 @@ export const RESOURCE_ALIASES: Record<string, string> = {
   ns: 'namespaces',
   namespace: 'namespaces',
   namespaces: 'namespaces',
+  ...EXTRA_ALIASES,
 };
 
 export const KUBECTL_SUBCOMMANDS = [
@@ -404,6 +415,8 @@ function get(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
         ).map(out),
       };
   }
+  const extra = getExtra(world, env, ref.type, ref.name);
+  if (extra) return extra;
   return fail(`error: "${ref.rawType}" is not simulated`);
 }
 
@@ -568,6 +581,8 @@ function describe(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
   if (!ref.type || !ref.name)
     return fail('error: usage: kubectl describe (pod|node|deploy|rollout|netpol) <name>');
   if (ref.type === 'pods') return describePod(world, env, ref.name);
+  const extra = describeExtra(world, env, ref.type, ref.name);
+  if (extra) return extra;
   if (ref.type === 'nodes') return describeNode(world, env, ref.name);
   if (ref.type === 'deployments' || ref.type === 'rollouts') {
     const look = lookupWorkload(world, env, p, ref.type, ref.name);
@@ -616,6 +631,8 @@ function describe(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
 function logs(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
   const target = p.positionals[1];
   if (!target) return fail('error: expected a pod name. Usage: kubectl logs <pod> [--tail=N]');
+  const jobLogs = logsExtra(ctx.world, env, target);
+  if (jobLogs) return jobLogs;
   const tail = Math.min(50, Math.max(1, Number(flagStr(p, 'tail') ?? 12) || 12));
   let hit = findPod(ctx.world, env, target);
   if (!hit && target.includes('/')) {
@@ -759,6 +776,20 @@ function patch(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
     return fail(
       `error: usage: kubectl patch deploy/<name> --type merge -p '{"spec":{"replicas":3}}'`,
     );
+  if (ref.type === 'secrets') return patchSecret(ctx.world, env, ref.name, body);
+  if (ref.type === 'persistentvolumes') {
+    const m = /"persistentVolumeReclaimPolicy"\s*:\s*"(Retain|Delete)"/.exec(body);
+    if (!m)
+      return fail(
+        `error: only spec.persistentVolumeReclaimPolicy is simulated for PVs, for example -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'`,
+      );
+    return {
+      lines: [],
+      actions: [
+        { type: 'kube/patchPv', env, name: ref.name, reclaimPolicy: m[1] as 'Retain' | 'Delete' },
+      ],
+    };
+  }
   const look = lookupWorkload(ctx.world, env, p, ref.type, ref.name);
   if (!look.ok) return { lines: look.lines };
   let doc: unknown;
@@ -816,11 +847,14 @@ function patch(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
 
 function del(env: EnvId, p: ParsedArgs): CliResult {
   const ref = resourceRef(p.positionals.slice(1));
-  if (!ref.type || !ref.name) return fail('error: usage: kubectl delete (pod|netpol) <name>');
+  if (!ref.type || !ref.name)
+    return fail('error: usage: kubectl delete (pod|netpol|pvc|pv) <name>');
   if (ref.type === 'pods')
     return { lines: [], actions: [{ type: 'kube/deletePod', env, pod: ref.name }] };
   if (ref.type === 'networkpolicies')
     return { lines: [], actions: [{ type: 'kube/deleteNetworkPolicy', env, name: ref.name }] };
+  const extra = deleteExtra(env, ref.type, ref.name);
+  if (extra) return extra;
   return fail(
     `error: deleting ${ref.rawType} is not simulated. Workloads are owned by ArgoCD; change git instead.`,
   );
@@ -877,6 +911,17 @@ function exec(ctx: CliContext, env: EnvId, p: ParsedArgs): CliResult {
         'HTTP/1.1 200 OK\ncontent-type: text/plain\n\nok (external endpoint reached via NAT gateway)',
       ),
     };
+  }
+  if (host === 'opensearch') {
+    if (u.port && u.port !== '9200')
+      return exitLines(
+        7,
+        `curl: (7) Failed to connect to ${u.hostname} port ${u.port}: Connection refused`,
+      );
+    const method = (
+      flagStr(cp, 'X', 'request') ?? (flagStr(cp, 'd', 'data') ? 'POST' : 'GET')
+    ).toUpperCase();
+    return opensearchCurl(ctx.world, method, `${u.pathname}${u.search}`, flagStr(cp, 'd', 'data'));
   }
   if (!isWorkloadName(host)) return exitLines(6, `curl: (6) Could not resolve host: ${u.hostname}`);
   const to = c.workloads[host];
@@ -976,6 +1021,10 @@ export function kubectlCommand(ctx: CliContext): CliResult {
     return fail(
       'kubectl edit opens an interactive editor, which this terminal does not have.\nUse kubectl patch, or better, change values.yaml in the Config tab so git stays the source of truth.',
     );
+  }
+  if (sub === 'create' && p.positionals[1] === 'job') {
+    const envRes = resolveEnv(ctx.world, p);
+    return envRes.ok ? createJob(envRes.env, p) : fail(envRes.error);
   }
   if (sub === 'apply' || sub === 'create') {
     return fail(

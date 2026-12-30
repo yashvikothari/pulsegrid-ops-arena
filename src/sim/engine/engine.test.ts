@@ -13,6 +13,7 @@ describe('tick pipeline (R10.2)', () => {
       'argocd',
       'rollouts',
       'kube',
+      'jobs',
       'metrics',
       'mission',
       'events',

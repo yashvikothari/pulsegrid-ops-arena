@@ -31,3 +31,34 @@ export function targets(e: ActionLogEntry, env: EnvId, name: WorkloadName): bool
   const a = payload(e);
   return a['env'] === env && a['name'] === name;
 }
+
+/** File content from a Commit & Push of `path`, if that is what the entry is. */
+export function pushedFile(e: ActionLogEntry, path: string): string | undefined {
+  if (e.type !== 'git/commitAndPush' || payload(e)['path'] !== path) return undefined;
+  return String(payload(e)['content'] ?? '');
+}
+
+/** Any content the learner committed (Config editor or git commit), with its path. */
+export function committedContents(e: ActionLogEntry): { path: string; content: string }[] {
+  if (e.type === 'git/commitAndPush')
+    return [
+      { path: String(payload(e)['path'] ?? ''), content: String(payload(e)['content'] ?? '') },
+    ];
+  if (e.type === 'git/editFile')
+    return [
+      { path: String(payload(e)['path'] ?? ''), content: String(payload(e)['content'] ?? '') },
+    ];
+  return [];
+}
+
+/** The learner's own actions since Start incident (for objectives that need "did they look"). */
+export function learnerActions(w: World): ActionLogEntry[] {
+  const start = w.mission?.startTick;
+  if (start === null || start === undefined) return [];
+  return w.actionLog.filter((e) => e.tick >= start && (e.source === 'cli' || e.source === 'ui'));
+}
+
+/** Text of a repo file at origin/main. */
+export function gitFile(w: World, path: string): string | undefined {
+  return fileAt(w.git, w.git.remoteHead, path);
+}

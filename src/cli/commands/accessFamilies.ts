@@ -6,7 +6,12 @@ export const accessCommands: CommandFamily[] = [
   {
     name: 'tsh',
     summary: 'Teleport: short-lived certificates for servers and databases',
-    usage: [`tsh login --proxy=${HOSTS.teleport}`, 'tsh db ls', 'tsh db login pg-prod'],
+    usage: [
+      `tsh login --proxy=${HOSTS.teleport}`,
+      'tsh db ls',
+      'tsh proxy db --tunnel --port 15432 pg-dev',
+      'tsh ssh obs-vm-01 -- sudo ufw status',
+    ],
     run: tshCommand,
   },
   {

@@ -5,10 +5,10 @@
  */
 import { pushEvent } from '../world/events';
 import { fileAt } from '../world/git';
-import { desiredFor } from '../world/selectors';
-import type { ArgoApp, Workload, World } from '../world/types';
-import { applyValues, computeDrift, liveValues } from './apply';
-import { readyPods } from './kube';
+import type { ArgoApp, World } from '../world/types';
+import { applyDesired, desiredOf, driftOf, healthOf } from './appSource';
+
+export { appHealth } from './health';
 
 export const SYNC_DURATION_MS = 3000;
 
@@ -30,7 +30,7 @@ export function completeSync(w: World, appName: string): boolean {
   const app = w.argo.apps[appName];
   if (!app?.operation) return false;
   const revision = app.operation.revision;
-  const desired = desiredFor(w, appName, revision);
+  const desired = desiredOf(w, app, revision);
   app.operation = undefined;
   if (!desired.ok) {
     app.sync = 'Unknown';
@@ -45,7 +45,7 @@ export function completeSync(w: World, appName: string): boolean {
     });
     return true;
   }
-  applyValues(w.clusters[app.env], app.workload, desired.values, w.tick);
+  applyDesired(w, app, desired);
   app.syncedRevision = revision;
   app.sync = 'Synced';
   app.lastError = undefined;
@@ -69,24 +69,6 @@ export function completeAllSyncs(w: World): void {
     if (w.argo.apps[name]?.operation) completeSync(w, name);
 }
 
-export function appHealth(wl: Workload): ArgoApp['health'] {
-  if (wl.replicas === 0) return 'Healthy';
-  if (wl.kind === 'Rollout' && wl.rollout) {
-    if (wl.rollout.phase === 'Paused') return 'Suspended';
-    if (wl.rollout.phase === 'Degraded') return 'Degraded';
-    if (wl.rollout.phase === 'Progressing') return 'Progressing';
-    return readyPods(wl, wl.rollout.activeRs).length >= wl.replicas ? 'Healthy' : 'Degraded';
-  }
-  const current = wl.pods.filter((p) => p.rsHash === wl.currentRs);
-  const ready = current.filter((p) => p.ready).length;
-  const crash = wl.pods.some((p) => p.phase === 'CrashLoopBackOff');
-  const stuckPending = current.some((p) => !p.node);
-  if (ready >= wl.replicas && wl.pods.length === wl.replicas) return 'Healthy';
-  if (crash || stuckPending) return 'Degraded';
-  const restarting = current.some((p) => !p.ready && p.restarts > 0);
-  return restarting ? 'Degraded' : 'Progressing';
-}
-
 /**
  * Called right after a push moves origin/main. Apps whose file changed react immediately:
  * auto-sync apps start syncing, manual apps show OutOfSync (R15.5).
@@ -103,24 +85,21 @@ export function onRemoteAdvanced(w: World, from: string): void {
 
 /** Recomputes app health from the latest workload state (run at the end of each tick). */
 export function refreshAppHealth(w: World): void {
-  for (const app of Object.values(w.argo.apps))
-    app.health = appHealth(w.clusters[app.env].workloads[app.workload]);
+  for (const app of Object.values(w.argo.apps)) app.health = healthOf(w, app);
 }
 
 export function argocdStage(w: World): void {
   for (const app of Object.values(w.argo.apps)) {
-    const c = w.clusters[app.env];
-    const wl = c.workloads[app.workload];
     if (app.operation) {
       app.sync = 'Syncing';
-      app.health = appHealth(wl);
+      app.health = healthOf(w, app);
       continue;
     }
-    const desired = desiredFor(w, app.name);
+    const desired = desiredOf(w, app);
     if (!desired.ok) {
       app.sync = 'Unknown';
       app.lastError = desired.error;
-      app.health = appHealth(wl);
+      app.health = healthOf(w, app);
       continue;
     }
     app.lastError = undefined;
@@ -131,17 +110,17 @@ export function argocdStage(w: World): void {
         app.syncedRevision = head;
       } else if (app.autoSync) {
         startSync(w, app, head);
-        app.health = appHealth(wl);
+        app.health = healthOf(w, app);
         continue;
       } else {
         app.sync = 'OutOfSync';
-        app.health = appHealth(wl);
+        app.health = healthOf(w, app);
         continue;
       }
     }
-    const items = computeDrift(desired.values, liveValues(c, app.workload));
+    const items = driftOf(w, app, desired);
     if (items.length > 0 && app.autoSync && app.selfHeal) {
-      applyValues(c, app.workload, desired.values, w.tick);
+      applyDesired(w, app, desired);
       pushEvent(w, {
         level: 'warn',
         source: 'argocd',
@@ -154,6 +133,6 @@ export function argocdStage(w: World): void {
     } else {
       app.sync = items.length > 0 ? 'OutOfSync' : 'Synced';
     }
-    app.health = appHealth(wl);
+    app.health = healthOf(w, app);
   }
 }

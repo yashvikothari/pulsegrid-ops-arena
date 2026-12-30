@@ -18,12 +18,14 @@ export function dbLatencyMs(maxDeadRatio: number): number {
 
 /** Advances dead tuples one tick. Updates and deletes leave old row versions behind. */
 export function advanceTables(w: World): void {
-  const pg = w.data.postgres;
-  for (const t of pg.tables) {
-    t.deadTup += Math.round(t.liveTup * (pg.autovacuum ? 0.0015 : DEAD_GROWTH_PER_TICK));
-    if (pg.autovacuum && deadRatio(t) > AUTOVACUUM_TRIGGER) {
-      t.deadTup = Math.round(t.deadTup * 0.1);
-      t.lastAutovacuumTick = w.tick;
+  const dbs = [w.data.postgres, ...Object.values(w.data.databases)];
+  for (const db of dbs) {
+    for (const t of db.tables) {
+      t.deadTup += Math.round(t.liveTup * (db.autovacuum ? 0.0015 : DEAD_GROWTH_PER_TICK));
+      if (db.autovacuum && deadRatio(t) > AUTOVACUUM_TRIGGER) {
+        t.deadTup = Math.round(t.deadTup * 0.1);
+        t.lastAutovacuumTick = w.tick;
+      }
     }
   }
 }

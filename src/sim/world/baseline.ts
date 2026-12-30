@@ -5,6 +5,18 @@
 import { ENVS } from '../../data/network';
 import { WORKLOAD_NAMES } from './schema';
 import type { EnvId, Resources, Workload, WorkloadName } from './types';
+import {
+  ANSIBLE_HOST_VARS_PATH,
+  BASELINE_UFW,
+  OTEL_GATEWAY_PATH,
+  PROMETHEUS_PATH,
+  renderHostVars,
+  renderOtelGateway,
+  renderPrometheus,
+  renderSloRules,
+  SLO_RULES_PATH,
+  type JobsValues,
+} from './opsConfig';
 import { renderValues, valuesPath, type AppValues } from './values';
 
 export const REGISTRY = 'registry.dev.pulsegrid.sim';
@@ -267,4 +279,51 @@ export function allBaselineFiles(): Record<string, string> {
 
 export function appName(name: WorkloadName, env: EnvId): string {
   return `${name}-${env}`;
+}
+
+/** Healthy prod CronJobs (the platform-jobs chart). */
+export function baselineJobs(): JobsValues {
+  return {
+    cronJobs: {
+      'pg-backup': {
+        schedule: '0 2 * * *',
+        task: 'pg-dump',
+        suspend: false,
+        bucket: 'pulsegrid-backups',
+      },
+      'backup-retention': {
+        schedule: '30 2 * * *',
+        task: 's3-retention',
+        suspend: false,
+        bucket: 'pulsegrid-backups',
+        keepDays: 7,
+      },
+      'bucket-quota-monitor': {
+        schedule: '0 * * * *',
+        task: 's3-quota-scan',
+        suspend: false,
+        bucket: 'pulsegrid-backups',
+        timeoutSeconds: 120,
+      },
+      'notify-digest': {
+        schedule: '0 8 * * *',
+        task: 'webhook-digest',
+        suspend: false,
+        webhookSecretRef: { name: 'notify-webhook', key: 'url' },
+      },
+    },
+  };
+}
+
+export const WEBHOOK_TOKEN_LIVE = 'whk_FAKE_live_0001';
+export const WEBHOOK_URL = 'https://hooks.dev.pulsegrid.sim/notify/FAKE-digest-0001';
+
+/** Ops files applied to the Obs-VM by Ansible, in their healthy state. */
+export function baselineOpsFiles(): Record<string, string> {
+  return {
+    [ANSIBLE_HOST_VARS_PATH]: renderHostVars(BASELINE_UFW),
+    [PROMETHEUS_PATH]: renderPrometheus({ timeCapDays: 30, sizeCapGb: 10 }),
+    [SLO_RULES_PATH]: renderSloRules(0.1),
+    [OTEL_GATEWAY_PATH]: renderOtelGateway(10),
+  };
 }

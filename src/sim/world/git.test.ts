@@ -16,7 +16,7 @@ const API_PROD = valuesPath('pulse-api', 'prod');
 describe('git model', () => {
   it('builds the tree at any commit from file-level changes', () => {
     const g = baseWorld().git;
-    expect(Object.keys(treeAt(g, g.localHead))).toHaveLength(30);
+    expect(Object.keys(treeAt(g, g.localHead))).toHaveLength(35);
     expect(fileAt(g, '91ab7f2', API_PROD)).toContain('tag: v2.3.9');
     expect(fileAt(g, 'c58e2d4', API_PROD)).toContain('tag: v2.4.0');
     expect(findCommit(g, 'c58e')?.message).toBe('ci: bump pulse-api prod to v2.4.0');

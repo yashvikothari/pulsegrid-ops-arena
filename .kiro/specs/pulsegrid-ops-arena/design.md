@@ -528,3 +528,22 @@ MTTR is `(tickAtAllMet − mission.startTick) × 2` seconds. It counts only acti
 - **Mission 2 objective (c)** checks that media-worker's memory request covers real usage (≥ 1Gi, limit ≤ 1.5 × request) and every pod is scheduled. The original "sum of requests ≤ allocatable" was already true under the fault, because the fault lowers requests.
 - **Map edges** are quadratic curves routed around every other node and label; labels have a background halo. A unit test checks that no edge crosses another node or label in either layout.
 - **Budgets**: a test keeps an all-faults tick under 8 ms, and CI fails if initial JS exceeds 400 KB gzip.
+
+## 22. Phase 2 (Missions 4–7)
+
+New World state, all with schema defaults so older saves and exports still load:
+
+| Area | Model | Engine stage |
+|---|---|---|
+| CronJobs | `cluster.cronJobs`, owned by the ArgoCD app `platform-jobs-prod` (`kind: 'jobs'`, values in `apps/platform-jobs/prod/values.yaml`). Tasks: `pg-dump`, `s3-retention`, `s3-quota-scan`, `webhook-digest`. A simulated day is 6 ticks; hourly is 3. | `jobs` (new, after `kube`) |
+| S3 | `bucket.lifecycle` (noncurrent days, expired delete markers) and `bucket.archive` (summarized history too large to list). The quota scan lists versions at 4,000 keys/s against its deadline. | `jobs` |
+| Storage | `cluster.pvs`, `pvc.usedBy`/`status`, and `world.volumes` (cloud disks). Delete policy removes the disk with the claim; Retain leaves a Released PV and an unattached disk. | reducer |
+| Secrets | `cluster.secrets`, `workload.secretRefs`, `pod.secretValues` (read at container start), `world.external` providers that check a credential. Stale pods fail their calls. | `kube` (pod start) and `metrics` |
+| Databases | `data.databases` (pg-dev, pg-stage) with tables and indexes; `session.dbTunnels`. `psql -h localhost -p N` needs a tunnel; any other host is blocked by the security group. | `metrics` (bloat) |
+| Obs-VM | `world.vms['obs-vm-01']` (UFW, reconcile timer and log). `ops/ansible/host_vars/obs-vm-01.yml`, `ops/obs-vm/prometheus.yml`, `ops/obs-vm/rules/slo.yml`, `ops/obs-vm/otel-gateway.yaml` are parsed and applied by the reconcile (every 10 ticks, or on `systemctl start`). Prometheus series = baseline + metric families not dropped. | `jobs` |
+
+ArgoCD's controller now goes through `controllers/appSource.ts`, which handles desired state, drift, apply, and health per app kind, so the controller, CLI, and UI do not branch on kind.
+
+Metrics added: `storage` (backup GB, noncurrent GB, orphaned GiB), `obs.sloQuerySec`, `obs.blockedExportEnvs`, and `slo.reportedBudgetPct` (what the SLO dashboard shows after the `sampling_baseline` correction).
+
+Accuracy notes: span metrics are scraped from the gateway's Prometheus exporter, because `metric_relabel_configs` only applies to scraped samples. Dropping series does not bring deleted blocks back; the objective checks projected retention.

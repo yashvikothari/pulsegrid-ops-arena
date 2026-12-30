@@ -226,7 +226,7 @@ export interface MissionAntiPattern<W, L extends ActionLogEntryBase = ActionLogE
 
 export interface MissionDef<W, L extends ActionLogEntryBase = ActionLogEntryBase> {
   id: string;
-  number: 1 | 2 | 3;
+  number: number;
   title: string;
   pillars: PillarId[];
   briefing: { situation: string; impact: string; pages: string[] };

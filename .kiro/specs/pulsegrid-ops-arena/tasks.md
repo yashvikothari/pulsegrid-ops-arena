@@ -142,3 +142,24 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 - [x] 18.3 Responsive QA at 360, 768, 1024, and 1440 px. _R3.4_ (layout fixes and jsdom tests for terminal wrapping and map routing; a real-browser pass on the Vercel preview is still open, the sandbox cannot reach it)
 - [x] 18.4 Finish the README: content authoring guide and deployment steps. _D§18_
 - [x] 18.5 Final gate: `lint`, `typecheck`, `test`, and `build` all pass. _R22.5_
+
+---
+
+# Phase 2
+
+## 19. Simulator extensions
+
+- [x] 19.1 CronJobs, the `platform-jobs` ArgoCD app, and per-kind app sources. _R23.1_
+- [x] 19.2 S3 lifecycle and archived history, PVs, cloud volumes, Secrets read at container start, external credential checks. _R23.1_
+- [x] 19.3 Per-database Postgres stats, `tsh proxy db`, blocked direct 5432, OpenSearch REST via `kubectl exec curl`. _R23.1_
+- [x] 19.4 Obs-VM: Ansible reconcile loop, UFW, Prometheus families and drops, `sampling_baseline`, reported SLO budget. _R23.1_
+- [x] 19.5 CLI: CronJobs, Jobs, PVs, Secrets, `create job --from`, PVC/PV delete, PV and Secret patch, lifecycle, `aws ec2` volumes, `tsh ssh`, `psql -h/-p`, `pg_stat_user_indexes`, VACUUM FULL, REINDEX. _R23.1_
+- [x] 19.6 Config editor opens ops files and the platform-jobs chart; ArgoCD tree shows CronJobs; Grafana shows the reported budget; map health covers OTLP, SLO tiles, and backup storage. _R23.1_
+
+## 20. Missions 4–7 and drills
+
+- [x] 20.1 Missions 4–7 data files with hints, traps, credits, checkpoints, postmortems, solution scripts. _R23.1_
+- [x] 20.2 Replay tests: rank S for every solution (two seeds) and every trap flagged. _R23.2_
+- [x] 20.3 5 tracer, 5 blast, and 4 command drills; Lab concepts link to them. _R23.3_
+- [x] 20.4 CI gates: lint, typecheck, tests, build, bundle budget, tick budget. _R23.4_
+

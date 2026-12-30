@@ -69,7 +69,10 @@ export const dataConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['tracer.zero-trust-db'], missions: [] },
+    links: {
+      drills: ['tracer.zero-trust-db', 'cmd.teleport-tunnel', 'tracer.teleport-db-tunnel'],
+      missions: ['m5-bloat-hunt'],
+    },
   },
   {
     id: 'data.mvcc-bloat',
@@ -140,7 +143,7 @@ export const dataConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['cmd.pg-bloat'], missions: [] },
+    links: { drills: ['cmd.pg-bloat'], missions: ['m5-bloat-hunt'] },
   },
   {
     id: 'data.s3-versioning',
@@ -212,7 +215,16 @@ export const dataConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: ['blast.s3-versioned-rm', 'cmd.s3-versions'], missions: [] },
+    links: {
+      drills: [
+        'blast.s3-versioned-rm',
+        'cmd.s3-versions',
+        'cmd.s3-lifecycle',
+        'tracer.s3-versioned-delete',
+        'blast.versioning-suspend',
+      ],
+      missions: ['m4-storage-bill'],
+    },
   },
   {
     id: 'data.opensearch-yellow',
@@ -280,6 +292,6 @@ export const dataConcepts: ConceptDef[] = [
         },
       },
     },
-    links: { drills: [], missions: [] },
+    links: { drills: [], missions: ['m5-bloat-hunt'] },
   },
 ];

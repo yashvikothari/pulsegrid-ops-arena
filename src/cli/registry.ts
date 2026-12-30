@@ -18,6 +18,8 @@ export const FAMILIES: CommandFamily[] = [
       'kubectl --context=<ctx> get pods',
       'kubectl --context=<ctx> describe pod <pod>',
       'kubectl --context=<ctx> logs <pod> --tail=20',
+      'kubectl --context=prod get cronjobs',
+      'kubectl --context=prod get pvc',
       'kubectl argo rollouts get rollout pulse-api --context=prod',
     ],
     run: kubectlCommand,
@@ -62,7 +64,7 @@ export const FAMILIES: CommandFamily[] = [
   {
     name: 'docker',
     summary: 'Containers on the Obs-VM (OTel, Prometheus, Loki, Tempo, Grafana)',
-    usage: ['docker ps', 'docker logs loki --tail 20'],
+    usage: ['docker ps', 'docker logs loki --tail 20', 'docker inspect prometheus'],
     run: dockerCommand,
   },
 ];

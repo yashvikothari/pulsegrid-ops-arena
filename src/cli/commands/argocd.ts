@@ -1,9 +1,8 @@
 /** `argocd app ...` (task 10.4). */
 import { GITOPS_REPO, HOSTS } from '../../data/network';
-import { liveValues } from '../../sim/controllers/apply';
-import { desiredFor, drift } from '../../sim/world/selectors';
+import { appNamespace, diffTexts } from '../../sim/controllers/appSource';
+import { drift } from '../../sim/world/selectors';
 import type { ArgoApp, World } from '../../sim/world/types';
-import { renderValues } from '../../sim/world/values';
 import { unifiedDiff } from '../../sim/world/git';
 import { relativeTime, table } from '../format';
 import { flagStr, hasFlag } from '../parse';
@@ -54,8 +53,45 @@ function findApp(
   };
 }
 
+/** Resource rows for the app's tree in `argocd app get`. */
+function resourceRows(world: World, app: ArgoApp, items: { field: string }[]): string[][] {
+  const c = world.clusters[app.env];
+  if (app.kind === 'jobs') {
+    return Object.values(c.cronJobs).map((cj) => {
+      const last = cj.runs[cj.runs.length - 1];
+      return [
+        'batch',
+        'CronJob',
+        cj.namespace,
+        cj.name,
+        items.some((d) => d.field === `cronJobs.${cj.name}`) ? 'OutOfSync' : 'Synced',
+        last?.status === 'Failed' ? 'Degraded' : 'Healthy',
+      ];
+    });
+  }
+  if (!app.workload) return [];
+  const wl = c.workloads[app.workload];
+  const kind = wl.kind === 'Rollout' ? 'Rollout' : 'Deployment';
+  const group = wl.kind === 'Rollout' ? 'argoproj.io' : 'apps';
+  const resStatus = items.some((d) => d.field !== 'networkPolicy') ? 'OutOfSync' : 'Synced';
+  const rows: string[][] = [
+    ['', 'Service', wl.namespace, wl.name, 'Synced', 'Healthy'],
+    [group, kind, wl.namespace, wl.name, resStatus, app.health],
+  ];
+  const np = c.networkPolicies.find((x) => x.podSelector.app === app.workload);
+  if (np)
+    rows.push([
+      'networking.k8s.io',
+      'NetworkPolicy',
+      np.namespace,
+      np.name,
+      items.some((d) => d.field === 'networkPolicy') ? 'OutOfSync' : 'Synced',
+      '',
+    ]);
+  return rows;
+}
+
 function appGet(world: World, app: ArgoApp): Line[] {
-  const wl = world.clusters[app.env].workloads[app.workload];
   const items = drift(world, app.name);
   const syncLine =
     app.sync === 'Syncing'
@@ -69,7 +105,7 @@ function appGet(world: World, app: ArgoApp): Line[] {
     `Name:               argocd/${app.name}`,
     'Project:            default',
     `Server:             ${SERVER[app.env]}`,
-    `Namespace:          ${wl.namespace}`,
+    `Namespace:          ${appNamespace(world, app)}`,
     `URL:                https://${HOSTS.argocd}/applications/${app.name}`,
     `Repo:               https://${GITOPS_REPO}.git`,
     'Target:             main',
@@ -83,25 +119,7 @@ function appGet(world: World, app: ArgoApp): Line[] {
     L.push(out(''), out('Drift (live differs from git):'));
     for (const d of items) L.push(out(`  ${d.field}: live=${d.live} git=${d.desired}`));
   }
-  const kind = wl.kind === 'Rollout' ? 'Rollout' : 'Deployment';
-  const group = wl.kind === 'Rollout' ? 'argoproj.io' : 'apps';
-  const resStatus = items.some((d) => d.field !== 'networkPolicy') ? 'OutOfSync' : 'Synced';
-  const rows: string[][] = [
-    ['', 'Service', wl.namespace, wl.name, 'Synced', 'Healthy'],
-    [group, kind, wl.namespace, wl.name, resStatus, app.health],
-  ];
-  const np = world.clusters[app.env].networkPolicies.find(
-    (x) => x.podSelector.app === app.workload,
-  );
-  if (np)
-    rows.push([
-      'networking.k8s.io',
-      'NetworkPolicy',
-      np.namespace,
-      np.name,
-      items.some((d) => d.field === 'networkPolicy') ? 'OutOfSync' : 'Synced',
-      '',
-    ]);
+  const rows = resourceRows(world, app, items);
   L.push(
     out(''),
     ...table(['GROUP', 'KIND', 'NAMESPACE', 'NAME', 'STATUS', 'HEALTH'], rows).map(out),
@@ -132,7 +150,7 @@ export function argocdCommand(ctx: CliContext): CliResult {
           apps.map((a) => [
             a.name,
             SERVER[a.env],
-            world.clusters[a.env].workloads[a.workload].namespace,
+            appNamespace(world, a),
             a.sync,
             a.health,
             policy(a),
@@ -148,19 +166,17 @@ export function argocdCommand(ctx: CliContext): CliResult {
     case 'diff': {
       const r = findApp(world, name);
       if (!r.ok) return r.res;
-      const desired = desiredFor(world, r.app.name);
-      if (!desired.ok) return fail(`FATA[0000] ComparisonError: ${desired.error}`);
-      const live = liveValues(world.clusters[r.app.env], r.app.workload);
-      const liveText = renderValues(r.app.workload, r.app.env, live);
-      const gitText = renderValues(r.app.workload, r.app.env, desired.values);
-      const diff = unifiedDiff(r.app.path, liveText, gitText).slice(2);
+      const texts = diffTexts(world, r.app);
+      if (!texts.ok) return fail(`FATA[0000] ComparisonError: ${texts.error}`);
+      const diff = unifiedDiff(r.app.path, texts.live, texts.git).slice(2);
       if (diff.length === 0) return { lines: [muted('(no differences: live state matches git)')] };
-      const kind = world.clusters[r.app.env].workloads[r.app.workload].kind;
+      const wl = r.app.workload ? world.clusters[r.app.env].workloads[r.app.workload] : undefined;
+      const header = wl
+        ? `${wl.kind === 'Rollout' ? 'argoproj.io' : 'apps'}/${wl.kind} ${wl.namespace}/${wl.name}`
+        : `batch/CronJob pulsegrid/* (${r.app.name})`;
       return {
         lines: [
-          out(
-            `===== ${kind === 'Rollout' ? 'argoproj.io' : 'apps'}/${kind} ${world.clusters[r.app.env].workloads[r.app.workload].namespace}/${r.app.workload} ======`,
-          ),
+          out(`===== ${header} ======`),
           muted('(- live in cluster, + desired in git)'),
           ...diff.map((l) => ({
             text: l,
