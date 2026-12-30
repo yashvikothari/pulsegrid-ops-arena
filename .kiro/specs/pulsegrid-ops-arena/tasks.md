@@ -8,38 +8,38 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 
 ## 1. Project scaffold and deployment
 
-- [ ] 1.1 Scaffold Vite + React 18 + TypeScript (strict) and add Tailwind, ESLint, Prettier, and Vitest with jsdom. Add `lint`, `typecheck`, `test`, `build`, and `preview` scripts. _R1.1, R22.5_
-- [ ] 1.2 Add `vercel.json` SPA rewrite and `public/_redirects`. Confirm that `npm run build && npx vite preview` serves a deep link. _R1.3–R1.6, D§18_
-- [ ] 1.3 Add a GitHub Actions workflow that runs lint, typecheck, test, and build on pull requests. _R22.5_
-- [ ] 1.4 Write the README skeleton: overview, local dev, deploy to Vercel/Netlify, content authoring guide placeholder. _D§18_
+- [x] 1.1 Scaffold Vite + React 18 + TypeScript (strict) and add Tailwind, ESLint, Prettier, and Vitest with jsdom. Add `lint`, `typecheck`, `test`, `build`, and `preview` scripts. _R1.1, R22.5_
+- [x] 1.2 Add `vercel.json` SPA rewrite and `public/_redirects`. Confirm that `npm run build && npx vite preview` serves a deep link. _R1.3–R1.6, D§18_
+- [x] 1.3 Add a GitHub Actions workflow that runs lint, typecheck, test, and build on pull requests. _R22.5_
+- [x] 1.4 Write the README skeleton: overview, local dev, deploy to Vercel/Netlify, content authoring guide placeholder. _D§18_
 
 ## 2. Synthetic data foundation and content types
 
-- [ ] 2.1 Create `src/data/network.ts` with the CIDR plan, public IPs, hostnames, buckets, and the service catalogue. _R2.1–R2.3, D§5_
-- [ ] 2.2 Create `src/types/content.ts` with `HintSet`, `QuizQuestion`, `ConceptDef`, `TracerScenario`, `BlastScenario`, `CommandDrill`, `FaultDef`, and `MissionDef`. _D§11_
-- [ ] 2.3 Write `tests/compliance.test.ts`: IPv4 range check, domain allow-list, secret-shape check requiring `FAKE`. _R2.5_
-- [ ] 2.4 Write `tests/content.test.ts`: every hint set has non-empty L1, L2, and L3 (`text` + `why`), every quiz has explanations for all options, and IDs are unique. _R5.1, D§19_
+- [x] 2.1 Create `src/data/network.ts` with the CIDR plan, public IPs, hostnames, buckets, and the service catalogue. _R2.1–R2.3, D§5_
+- [x] 2.2 Create `src/types/content.ts` with `HintSet`, `QuizQuestion`, `ConceptDef`, `TracerScenario`, `BlastScenario`, `CommandDrill`, `FaultDef`, and `MissionDef`. _D§11_
+- [x] 2.3 Write `tests/compliance.test.ts`: IPv4 range check, domain allow-list, secret-shape check requiring `FAKE`. _R2.5_
+- [x] 2.4 Write `tests/content.test.ts`: every hint set has non-empty L1, L2, and L3 (`text` + `why`), every quiz has explanations for all options, and IDs are unique. _R5.1, D§19_
 
 ## 3. App shell, navigation, and settings
 
-- [ ] 3.1 Set up the router with the routes in D§4, lazy-load mode routes, and add a 404 page. _R3.1, R3.7, R22.1_
-- [ ] 3.2 Build `AppShell` with `TopNav` (≥ 768 px) and a fixed `BottomTabs` bar (< 768 px) with safe-area padding. _R3.2–R3.5_
-- [ ] 3.3 Build the shared UI kit: Button, Card, Tabs, Modal, Sheet, Badge, Toggle, Toast. Use 44 px minimum targets and visible focus rings. _R3.5, R3.6, R22.6_
-- [ ] 3.4 Create `settingsStore` (Practice/Hardcore, reduced motion, last route) and the Settings sheet. _R3.8_
-- [ ] 3.5 Write tests: nav switches at 768 px; every route renders. _R3_
+- [x] 3.1 Set up the router with the routes in D§4, lazy-load mode routes, and add a 404 page. _R3.1, R3.7, R22.1_
+- [x] 3.2 Build `AppShell` with `TopNav` (≥ 768 px) and a fixed `BottomTabs` bar (< 768 px) with safe-area padding. _R3.2–R3.5_
+- [x] 3.3 Build the shared UI kit: Button, Card, Tabs, Modal, Sheet, Badge, Toggle, Toast. Use 44 px minimum targets and visible focus rings. _R3.5, R3.6, R22.6_
+- [x] 3.4 Create `settingsStore` (Practice/Hardcore, reduced motion, last route) and the Settings sheet. _R3.8_
+- [x] 3.5 Write tests: nav switches at 768 px; every route renders. _R3_
 
 ## 4. Persistence, export, and import
 
-- [ ] 4.1 Add a safe storage wrapper with in-memory fallback and a one-time warning toast. _R4.7, D§14_
-- [ ] 4.2 Create `progressStore` with `persist` (versioned, `migrate`). _R4.1_
-- [ ] 4.3 Define the zod `ExportSchema`. Implement Export (Blob download) and Import (2 MB limit, validate, atomic replace, error message). Add Reset with confirmation. _R4.3–R4.6_
-- [ ] 4.4 Write tests: export → import round trip; invalid file leaves state unchanged; quota error falls back to memory. _R22.3_
+- [x] 4.1 Add a safe storage wrapper with in-memory fallback and a one-time warning toast. _R4.7, D§14_
+- [x] 4.2 Create `progressStore` with `persist` (versioned, `migrate`). _R4.1_
+- [x] 4.3 Define the zod `ExportSchema`. Implement Export (Blob download) and Import (2 MB limit, validate, atomic replace, error message). Add Reset with confirmation. _R4.3–R4.6_
+- [x] 4.4 Write tests: export → import round trip; invalid file leaves state unchanged; quota error falls back to memory. _R22.3_
 
 ## 5. Hint ladder and quiz components
 
-- [ ] 5.1 Build `HintLadder` with ordered unlock, L3 command chip, and "Paste to terminal" through `terminalBus`. Record usage. _R5.2–R5.5_
-- [ ] 5.2 Build `Quiz` with single choice and per-option explanations after answering. _R6.5, R8.3_
-- [ ] 5.3 Write tests: L2 locked until L1 is revealed; L3 locked until L2; usage is recorded. _R5.2_
+- [x] 5.1 Build `HintLadder` with ordered unlock, L3 command chip, and "Paste to terminal" through `terminalBus`. Record usage. _R5.2–R5.5_
+- [x] 5.2 Build `Quiz` with single choice and per-option explanations after answering. _R6.5, R8.3_
+- [x] 5.3 Write tests: L2 locked until L1 is revealed; L3 locked until L2; usage is recorded. _R5.2_
 
 ## 6. Simulation core: World, actions, reducer
 
