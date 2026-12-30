@@ -1,5 +1,5 @@
 import { Badge, type BadgeTone } from '../components/ui/Badge';
-import type { ArgoApp, Health } from '../sim/world/types';
+import type { ArgoApp } from '../sim/world/types';
 
 /** Every status has an icon and text, so color is never the only signal (R22.6). */
 const SYNC: Record<ArgoApp['sync'], { tone: BadgeTone; icon: string }> = {
@@ -33,12 +33,3 @@ export function HealthBadge({ value }: { value: ArgoApp['health'] }) {
     </Badge>
   );
 }
-
-export const NODE_HEALTH: Record<
-  Health,
-  { icon: string; label: string; stroke: string; text: string }
-> = {
-  healthy: { icon: '✓', label: 'healthy', stroke: '#34d399', text: 'text-emerald-300' },
-  degraded: { icon: '!', label: 'degraded', stroke: '#fbbf24', text: 'text-amber-300' },
-  down: { icon: '✕', label: 'down', stroke: '#fb7185', text: 'text-rose-300' },
-};

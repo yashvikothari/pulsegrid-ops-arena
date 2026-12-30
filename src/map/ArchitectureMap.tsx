@@ -5,7 +5,7 @@ import { cn } from '../lib/cn';
 import { nodeHealth } from '../sim/world/selectors';
 import { useSimStore } from '../store/simStore';
 import { MAP_NODES, type MapNodeId } from '../types/content';
-import { NODE_HEALTH } from '../workbench/status';
+import { NODE_HEALTH } from '../workbench/nodeHealth';
 import { edgeRps, flowDuration } from './flows';
 import { HORIZONTAL, MAP_EDGES, VERTICAL, type MapLayout } from './layouts';
 import { MAP_NODE_DEFS } from './nodes';

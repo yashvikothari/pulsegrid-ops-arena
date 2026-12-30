@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button';
 import { nodeHealth } from '../sim/world/selectors';
 import { useSimStore } from '../store/simStore';
 import type { MapNodeId } from '../types/content';
-import { NODE_HEALTH } from '../workbench/status';
+import { NODE_HEALTH } from '../workbench/nodeHealth';
 import { MAP_NODE_DEFS, TAB_LABELS } from './nodes';
 
 /** Live details for the selected map node, with a jump to its console tab (R11.4). */
