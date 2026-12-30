@@ -35,13 +35,28 @@ export function treeAt(git: Git, sha: string): Record<string, string> {
   return tree;
 }
 
+const fileCache = new Map<string, string | undefined>();
+const FILE_CACHE_MAX = 4000;
+
+/**
+ * File content at a commit. History is append-only and commits never change, so the
+ * (commit count, sha, path) triple identifies the answer and can be cached.
+ */
 export function fileAt(git: Git, sha: string, path: string): string | undefined {
+  const key = `${git.commits.length}|${git.commits[git.commits.length - 1]?.sha ?? ''}|${sha}|${path}`;
+  if (fileCache.has(key)) return fileCache.get(key);
   const chain = ancestry(git, sha);
+  let found: string | undefined;
   for (let i = chain.length - 1; i >= 0; i--) {
     const content = chain[i]?.changes[path];
-    if (content !== undefined) return content;
+    if (content !== undefined) {
+      found = content;
+      break;
+    }
   }
-  return undefined;
+  if (fileCache.size >= FILE_CACHE_MAX) fileCache.clear();
+  fileCache.set(key, found);
+  return found;
 }
 
 /** Working copy: HEAD tree plus uncommitted edits. */

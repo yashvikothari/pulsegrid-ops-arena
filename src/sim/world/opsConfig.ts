@@ -30,7 +30,24 @@ function lineOf(text: string, offset: number | undefined): number | undefined {
 }
 
 /** YAML parse plus zod validation, reporting the line of the first problem. */
+const parseCache = new WeakMap<z.ZodTypeAny, Map<string, FileParse<unknown>>>();
+
+/** Parsing is pure, so results are cached per schema and text (the engine re-reads files every tick). */
 function parseWith<S extends z.ZodTypeAny>(text: string, schema: S): FileParse<z.output<S>> {
+  let bySchema = parseCache.get(schema);
+  if (!bySchema) {
+    bySchema = new Map();
+    parseCache.set(schema, bySchema);
+  }
+  const hit = bySchema.get(text);
+  if (hit) return hit as FileParse<z.output<S>>;
+  const r = parseUncached(text, schema);
+  if (bySchema.size > 200) bySchema.clear();
+  bySchema.set(text, r);
+  return r;
+}
+
+function parseUncached<S extends z.ZodTypeAny>(text: string, schema: S): FileParse<z.output<S>> {
   const doc = parseDocument(text, { prettyErrors: false });
   const err = doc.errors[0];
   if (err) {
