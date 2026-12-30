@@ -21,7 +21,7 @@ The app has four top-level modes:
 | Objective | A mission goal checked against the World each tick. |
 | Anti-pattern | A learner action that a mission flags as a bad practice (for example disabling ArgoCD selfHeal to make a manual edit stick). |
 | Hint tiers | L1 Gentle Nudge, L2 First-Principles Clue, L3 Exact Step with explanation. |
-| Practice Mode / Hardcore Mode | Mission difficulty settings. Hardcore hides the cheat-sheet and command chips. |
+| Practice Mode / Hardcore Mode | Difficulty settings. Hardcore hides the cheat-sheet and command chips and disables Level 3 hints. |
 | MTTR | Mean time to recovery. Here: active (unpaused) seconds from mission start until all objectives are satisfied. |
 
 ---
@@ -91,6 +91,7 @@ The app has four top-level modes:
 3. WHEN an L3 hint is shown, THE app SHALL show both the exact command or action and an explanation of why it works.
 4. WHEN an L3 hint contains a command AND a terminal is open, THE app SHALL let the learner click the command to paste it into the terminal input without running it.
 5. THE app SHALL record which tier was revealed for each item and include it in progress and mission scoring.
+6. WHILE Hardcore Mode is on, THE app SHALL disable Level 3 (Exact Step) hints and explain that the learner must rely on diagnostics. Levels 1 and 2 SHALL stay available.
 
 ---
 
@@ -187,7 +188,7 @@ The app has four top-level modes:
 4. WHEN a command is unknown or malformed, THE terminal SHALL print a usage message and a "did you mean" suggestion when one is within edit distance 2.
 5. WHEN a command changes the World (for example `kubectl scale`, `argocd app sync`, `git revert`), THE change SHALL go through the action dispatcher and be logged for anti-pattern detection.
 6. WHILE in Practice Mode, THE terminal SHALL show a clickable Command Cheat-Sheet grouped by family. Clicking an entry SHALL paste it into the input.
-7. WHILE in Hardcore Mode, THE terminal SHALL hide the cheat-sheet and command chips. Tab completion SHALL remain.
+7. WHILE in Hardcore Mode, THE terminal SHALL hide the cheat-sheet and command chips, and Level 3 hints SHALL be disabled (R5.6). Tab completion SHALL remain.
 8. `tsh login` SHALL be required before `psql` works in a session. Before login, `psql` SHALL fail with a message explaining short-lived certificates.
 
 ## Requirement 13: Mini ArgoCD app tree

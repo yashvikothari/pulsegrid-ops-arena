@@ -456,7 +456,7 @@ MTTR is `(tickAtAllMet − mission.startTick) × 2` seconds. It counts only acti
 
 ## 15. UI components
 
-- **HintLadder** **[R5]**: three stacked buttons. Each is disabled until the previous tier is revealed. Revealing dispatches `hint/reveal` (mission) or updates `progressStore` (lab and drills). The L3 command renders as a chip with "Paste to terminal", using a `terminalBus.paste()` event in the simStore.
+- **HintLadder** **[R5]**: three stacked buttons. Each is disabled until the previous tier is revealed. In Hardcore Mode the L3 button is disabled with the note "Hardcore Mode: exact steps are off. Use your diagnostics." **[R5.6]**. Revealing dispatches `hint/reveal` (mission) or updates `progressStore` (lab and drills). The L3 command renders as a chip with "Paste to terminal", using a `terminalBus.paste()` event in the simStore.
 - **ConceptCard** **[R6]**: header, mental model, `<Diagram broken={toggle} />`, "What breaks" `Toggle`, `Quiz`, `HintLadder`, links. Diagrams are small SVG components (one per `DiagramId`) that accept a `broken` boolean.
 - **Tracer** **[R7]**: hop board as a responsive grid of buttons (2 columns on mobile, 4 on desktop). The traced path renders above as a horizontal list on desktop and a vertical list on mobile. The packet animation is a CSS transform, skipped when reduced motion is on.
 - **ArchitectureMap** **[R11]**: `layouts.ts` exports `horizontal` and `vertical` coordinate maps for the same node and edge IDs. Nodes are `<g role="button" tabIndex={0} aria-label="Traefik, degraded: CPU at limit">` with a health ring plus an icon (✓ / ! / ✕), so color is not the only signal **[R22.6]**. Edge flow uses an animated `stroke-dashoffset` whose speed scales with RPS. `usePanZoom` handles pointer events (drag, pinch, wheel) through a `transform` on an inner `<g>`, with a "Fit" button.
@@ -497,5 +497,5 @@ MTTR is `(tickAtAllMet − mission.startTick) × 2` seconds. It counts only acti
 
 1. **Content volume**: 27 concepts, 5 tracers, 10 blast scenarios, 8 command drills, and 3 missions add up to a lot of hand-written text and hints. Mitigation: typed schemas plus a content test that fails on missing hint tiers or explanations.
 2. **CLI realism vs scope**: the CLI supports a defined subset (Appendix F). Unsupported but real commands print a "not simulated in PulseGrid" message with the closest supported alternative, so they do not fail silently.
-3. **Hardcore Mode scope**: Hardcore hides the cheat-sheet and L3 command chips. Tab completion and all hint tiers stay available, and hints count toward rank as usual. A stricter Hardcore (for example no L3 hints) is easy to add later.
+3. **Hardcore Mode scope** (decided): Hardcore hides the cheat-sheet and command chips and disables L3 hints everywhere, so learners rely on diagnostics. Tab completion and L1/L2 hints stay available.
 4. **Mission 2 fix path**: right-sizing `media-worker` can lead to Pending pods if the learner keeps 4 replicas. I treat that as a teaching moment, not a failure. Objective (c) checks requests ≤ allocatable, so the learner must reduce replicas or requests consistently.
