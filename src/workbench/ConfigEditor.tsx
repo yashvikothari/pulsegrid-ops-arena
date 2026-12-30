@@ -352,14 +352,14 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
       )}
       <div
         className={cn(
-          'flex max-h-80 overflow-hidden rounded-lg bg-slate-950 ring-1',
+          'flex max-h-80 w-full min-w-0 overflow-hidden rounded-lg bg-slate-950 ring-1',
           errorLine ? 'ring-rose-700' : 'ring-slate-800',
         )}
       >
         <div
           ref={gutterRef}
           aria-hidden
-          className="select-none overflow-hidden border-r border-slate-800 py-2 text-right font-mono text-xs leading-5 text-slate-600"
+          className="shrink-0 select-none overflow-hidden border-r border-slate-800 py-2 text-right font-mono text-xs leading-5 text-slate-400"
         >
           {Array.from({ length: lineCount }, (_, i) => (
             <div key={i} className={cn('px-2', errorLine === i + 1 && 'bg-rose-950 text-rose-300')}>
@@ -381,7 +381,7 @@ function ValuesEditor({ env, workload }: { env: EnvId; workload: WorkloadName })
           spellCheck={false}
           wrap="off"
           rows={Math.min(18, lineCount + 1)}
-          className="flex-1 resize-none overflow-auto bg-transparent px-2 py-2 font-mono text-xs leading-5 text-slate-100 outline-none"
+          className="w-full min-w-0 flex-1 resize-none overflow-x-scroll overflow-y-auto whitespace-pre bg-transparent px-2 py-2 font-mono text-xs leading-5 text-slate-100 outline-none [scrollbar-color:#475569_transparent]"
         />
       </div>
       {!parsed.ok && (

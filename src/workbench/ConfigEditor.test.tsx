@@ -109,3 +109,13 @@ describe('Edge controls (R15.1, R15.2)', () => {
     );
   });
 });
+
+describe('values editor layout', () => {
+  it('scrolls long lines horizontally instead of clipping them', () => {
+    const ta = openValues('prod', 'pulse-api');
+    expect(ta.value.split('\n')[1]?.length).toBeGreaterThan(60);
+    expect(ta).toHaveAttribute('wrap', 'off');
+    expect(ta.className).toContain('overflow-x-scroll');
+    expect(ta.className).toContain('min-w-0');
+  });
+});

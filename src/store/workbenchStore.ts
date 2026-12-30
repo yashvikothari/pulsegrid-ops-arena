@@ -27,6 +27,10 @@ export const WELCOME_LINES: Line[] = [
 interface WorkbenchState {
   focus: WorkbenchFocus;
   terminalLines: Line[];
+  /** Which live screen owns the scrollback ('sandbox' or 'mission:<id>'). */
+  terminalScope: string | null;
+  /** Clears scrollback and focus when moving to a different live screen. */
+  enterScope: (scope: string) => void;
   appendTerminal: (lines: Line[]) => void;
   clearTerminal: () => void;
   setFocus: (f: WorkbenchFocus) => void;
@@ -36,6 +40,13 @@ interface WorkbenchState {
 export const useWorkbenchStore = create<WorkbenchState>()((set, get) => ({
   focus: {},
   terminalLines: WELCOME_LINES,
+  terminalScope: null,
+  enterScope: (scope) =>
+    set((s) =>
+      s.terminalScope === scope
+        ? s
+        : { terminalScope: scope, terminalLines: WELCOME_LINES, focus: {} },
+    ),
   appendTerminal: (lines) =>
     set((s) => ({ terminalLines: [...s.terminalLines, ...lines].slice(-TERMINAL_MAX_LINES) })),
   clearTerminal: () => set({ terminalLines: [] }),

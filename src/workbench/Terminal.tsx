@@ -1,3 +1,4 @@
+import { Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { complete } from '../cli/complete';
 import { execute } from '../cli/execute';
@@ -187,6 +188,18 @@ export function Terminal({ className }: { className?: string }) {
             aria-label="Terminal command"
             className="min-h-11 w-0 min-w-0 flex-1 basis-40 bg-transparent font-mono text-xs text-slate-100 outline-none"
           />
+          <button
+            type="button"
+            onClick={() => {
+              run();
+              inputRef.current?.focus();
+            }}
+            disabled={!input.trim()}
+            aria-label="Run command"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-cyan-300 hover:bg-slate-800 disabled:text-slate-600"
+          >
+            <Play size={14} aria-hidden /> Run
+          </button>
         </div>
       </div>
       <div className="flex gap-1.5 overflow-x-auto md:hidden" aria-label="Terminal keys">
@@ -211,9 +224,6 @@ export function Terminal({ className }: { className?: string }) {
         </button>
         <button type="button" className={keyChip} onClick={interrupt}>
           Ctrl+C
-        </button>
-        <button type="button" className={keyChip} onClick={run}>
-          Run
         </button>
       </div>
     </div>

@@ -22,5 +22,5 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
-  useWorkbenchStore.setState({ focus: {}, terminalLines: WELCOME_LINES });
+  useWorkbenchStore.setState({ focus: {}, terminalLines: WELCOME_LINES, terminalScope: null });
 });
