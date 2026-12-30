@@ -139,6 +139,6 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 
 - [x] 18.1 Accessibility pass: contrast, focus order, aria on map and tree, reduced motion. _R3.6, R22.6_
 - [x] 18.2 Performance pass: bundle size check (≤ 400 KB gzip initial), tick plus render under 16 ms at 4× CPU throttle, narrow selectors. _R22.1, R22.2_
-- [x] 18.3 Responsive QA at 360, 768, 1024, and 1440 px. _R3.4_ (layout fixes plus tests for terminal wrapping and the map; see PR for what was checked in a browser)
+- [x] 18.3 Responsive QA at 360, 768, 1024, and 1440 px. _R3.4_ (layout fixes and jsdom tests for terminal wrapping and map routing; a real-browser pass on the Vercel preview is still open, the sandbox cannot reach it)
 - [x] 18.4 Finish the README: content authoring guide and deployment steps. _D§18_
 - [x] 18.5 Final gate: `lint`, `typecheck`, `test`, and `build` all pass. _R22.5_
