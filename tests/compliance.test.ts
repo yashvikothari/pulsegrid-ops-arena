@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { scanText } from './compliance/scan';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
+// Vitest runs from the repo root. import.meta.url is not a file: URL under jsdom.
+const ROOT = process.cwd();
 
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
