@@ -6,6 +6,8 @@ import { dockerCommand } from './commands/docker';
 import { gitCommand } from './commands/git';
 import { kubectlCommand } from './commands/kubectl';
 import { curlCommand, digCommand } from './commands/net';
+import type { World } from '../sim/world/types';
+import { resolveExample } from './examples';
 import { lines, muted, out, type CommandFamily } from './types';
 
 export const FAMILIES: CommandFamily[] = [
@@ -13,8 +15,9 @@ export const FAMILIES: CommandFamily[] = [
     name: 'kubectl',
     summary: 'Inspect and change the dev, stage, and prod clusters',
     usage: [
-      'kubectl --context=prod get pods',
-      'kubectl describe pod <pod>',
+      'kubectl --context=<ctx> get pods',
+      'kubectl --context=<ctx> describe pod <pod>',
+      'kubectl --context=<ctx> logs <pod> --tail=20',
       'kubectl argo rollouts get rollout pulse-api --context=prod',
     ],
     run: kubectlCommand,
@@ -22,13 +25,13 @@ export const FAMILIES: CommandFamily[] = [
   {
     name: 'argocd',
     summary: 'GitOps apps: sync status, diff, history, sync policy',
-    usage: ['argocd app list', 'argocd app get pulse-api-prod', 'argocd app diff pulse-api-prod'],
+    usage: ['argocd app list', 'argocd app get <app>', 'argocd app diff <app>'],
     run: argocdCommand,
   },
   {
     name: 'git',
     summary: 'The pulsegrid/gitops repo (desired state)',
-    usage: ['git log --oneline', 'git show <sha>', 'git revert <sha>', 'git push'],
+    usage: ['git log --oneline', 'git show <sha>', 'git status', 'git push'],
     run: gitCommand,
   },
   {
@@ -78,7 +81,7 @@ export const NOT_SIMULATED: Record<string, string> = {
   vim: 'There is no editor here. Edit values.yaml in the Config tab.',
   nano: 'There is no editor here. Edit values.yaml in the Config tab.',
   k9s: 'Not simulated. Use kubectl get pods -A.',
-  stern: 'Not simulated. Use kubectl logs <pod>.',
+  stern: 'Not simulated. Use kubectl logs with a pod name from kubectl get pods.',
 };
 
 export function findFamily(name: string): CommandFamily | undefined {
@@ -89,14 +92,14 @@ export function rootNames(): string[] {
   return [...FAMILIES.map((f) => f.name), ...BUILTINS];
 }
 
-export function helpLines(topic?: string) {
+export function helpLines(topic?: string, world?: World) {
   if (topic) {
     const f = findFamily(topic);
     if (!f) return lines(`help: no help for "${topic}"`, 'err');
     return [
       out(`${f.name}: ${f.summary}`),
       out('Examples:'),
-      ...f.usage.map((u) => muted(`  ${u}`)),
+      ...f.usage.map((u) => muted(`  ${world ? resolveExample(world, u) : u}`)),
     ];
   }
   return [

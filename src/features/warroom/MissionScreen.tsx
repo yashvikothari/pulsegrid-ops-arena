@@ -9,6 +9,7 @@ import { elapsedSec } from '../../sim/mission/runtime';
 import { buildPostmortem, formatClock } from '../../sim/mission/scoring';
 import { useProgressStore } from '../../store/progressStore';
 import { useSimStore } from '../../store/simStore';
+import { useWorkbenchStore } from '../../store/workbenchStore';
 import { LiveLayout } from '../live/LiveLayout';
 import { Briefing } from './Briefing';
 import { Checkpoint } from './Checkpoint';
@@ -42,6 +43,7 @@ function MissionRun({ def }: { def: Mission }) {
 
   // Start a fresh incident unless this mission is already in progress.
   useEffect(() => {
+    useWorkbenchStore.getState().enterScope(`mission:${def.id}`);
     const m = useSimStore.getState().world.mission;
     if (m?.id !== def.id || m.status === 'abandoned') startMission(def.id);
   }, [def.id, startMission]);

@@ -67,11 +67,31 @@ function collisions(L: MapLayout, e: MapEdge, samples: Pt[]): number {
     const isEnd = id === e.from || id === e.to;
     const hit = samples.some(
       (s) =>
-        (!isEnd && Math.hypot(s.x - p.x, s.y - p.y) < L.radius + 7) || (!isEnd && inBox(s, box, 3)),
+        // Edges may touch their own nodes' rings, but never cross any label, including their own.
+        (!isEnd && Math.hypot(s.x - p.x, s.y - p.y) < L.radius + 7) || inBox(s, box, isEnd ? 1 : 3),
     );
     if (hit) n++;
   }
   return n;
+}
+
+/** Clear space below a label before an edge may start. */
+export const LABEL_CLEARANCE = 6;
+
+/**
+ * Where an edge leaves node `id` heading in direction `dir`. Normally the node ring, but if
+ * that direction would run through the label under the node, the edge starts below the label.
+ */
+export function anchor(L: MapLayout, id: MapNodeId, dir: Pt): Pt {
+  const p = L.nodes[id];
+  const ring = { x: p.x + dir.x * (L.radius + 4), y: p.y + dir.y * (L.radius + 4) };
+  if (dir.y <= 0) return ring;
+  const box = labelBox(L, id);
+  const depth = box.y1 - p.y + LABEL_CLEARANCE;
+  const k = depth / dir.y;
+  const x = p.x + dir.x * k;
+  if (x < box.x0 - 2 || x > box.x1 + 2) return ring;
+  return { x, y: p.y + depth };
 }
 
 export function routeEdge(L: MapLayout, e: MapEdge): Route {
@@ -84,9 +104,8 @@ export function routeEdge(L: MapLayout, e: MapEdge): Route {
     const c = { x: mid.x + normal.x * off, y: mid.y + normal.y * off };
     const ds = unit(c.x - a.x, c.y - a.y);
     const de = unit(b.x - c.x, b.y - c.y);
-    const gap = L.radius + 4;
-    const s = { x: a.x + ds.x * gap, y: a.y + ds.y * gap };
-    const t = { x: b.x - de.x * gap, y: b.y - de.y * gap };
+    const s = anchor(L, e.from, ds);
+    const t = anchor(L, e.to, { x: -de.x, y: -de.y });
     const samples = Array.from({ length: SAMPLES + 1 }, (_, i) => quad(s, c, t, i / SAMPLES));
     const route: Route = {
       d: `M${s.x.toFixed(1)} ${s.y.toFixed(1)} Q${c.x.toFixed(1)} ${c.y.toFixed(1)} ${t.x.toFixed(1)} ${t.y.toFixed(1)}`,

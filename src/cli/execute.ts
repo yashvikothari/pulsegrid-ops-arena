@@ -28,7 +28,7 @@ export function execute(world: World, raw: string, opts: ExecOptions = {}): Exec
   const [root, ...rest] = tk.tokens;
   if (!root) return { world, lines: [] };
 
-  if (root === 'help') return { world, lines: helpLines(rest[0]) };
+  if (root === 'help') return { world, lines: helpLines(rest[0], world) };
   if (root === 'clear') return { world, lines: [], clear: true };
   if (root === 'history') {
     const h = opts.history ?? [];

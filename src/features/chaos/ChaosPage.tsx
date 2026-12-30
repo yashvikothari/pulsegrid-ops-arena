@@ -11,6 +11,7 @@ import { getMission } from '../../data/missions';
 import { useSimLoop } from '../../hooks/useSimLoop';
 import { MAP_NODE_DEFS } from '../../map/nodes';
 import { useSimStore } from '../../store/simStore';
+import { useWorkbenchStore } from '../../store/workbenchStore';
 import type { MapNodeId, MetricKey } from '../../types/content';
 import { LiveLayout } from '../live/LiveLayout';
 
@@ -82,9 +83,12 @@ export default function ChaosPage() {
   const faults = useSimStore((s) => s.world.faults);
   const ready = leave && !mission;
 
+  const enterScope = useWorkbenchStore((s) => s.enterScope);
   useEffect(() => {
-    if (leave) enterSandbox();
-  }, [leave, enterSandbox]);
+    if (!leave) return;
+    enterSandbox();
+    enterScope('sandbox');
+  }, [leave, enterSandbox, enterScope]);
   useSimLoop(ready);
 
   const highlighted = useMemo(() => {

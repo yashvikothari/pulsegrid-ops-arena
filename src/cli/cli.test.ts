@@ -489,7 +489,8 @@ describe('builtins', () => {
   it('help, history, clear', () => {
     const w = baseWorld();
     expect(text(w, 'help')).toContain('kubectl');
-    expect(text(w, 'help git')).toContain('git revert <sha>');
+    expect(text(w, 'help git')).toContain(`git show ${w.git.localHead}`);
+    expect(text(w, 'help kubectl')).not.toContain('<pod>');
     expect(execute(w, 'history', { history: ['a', 'b'] }).lines.map((l) => l.text)).toEqual([
       '   1  a',
       '   2  b',

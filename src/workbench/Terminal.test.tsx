@@ -124,4 +124,38 @@ describe('Terminal (task 11.1, R12)', () => {
     expect(log().className).toContain('overflow-x-auto');
     expect(input().className).toContain('min-w-0');
   });
+
+  it('has a Run button next to the input that runs the prefilled command', async () => {
+    const user = userEvent.setup();
+    useWorkbenchStore.getState().setFocus({ terminalInput: 'kubectl --context=stage get pods' });
+    render(<Terminal />);
+    await user.click(screen.getByRole('button', { name: 'Run command' }));
+    expect(log()).toHaveTextContent('oncall@pulsegrid (prod) $ kubectl --context=stage get pods');
+    expect(input()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Run command' })).toBeDisabled();
+  });
+
+  it('cheat-sheet examples use real pod names and the active context', async () => {
+    const user = userEvent.setup();
+    useSimStore.getState().dispatch({ type: 'session/useContext', env: 'stage' });
+    render(<Terminal />);
+    expect(screen.queryByText(/<pod>|<sha>|<ctx>/)).toBeNull();
+    const chip = screen.getByRole('button', { name: /^kubectl --context=stage describe pod / });
+    await user.click(chip);
+    await user.click(screen.getByRole('button', { name: 'Run command' }));
+    expect(log()).toHaveTextContent('Name:');
+    expect(log()).not.toHaveTextContent('NotFound');
+  });
+
+  it('clears scrollback when switching between live screens', async () => {
+    const user = userEvent.setup();
+    useWorkbenchStore.getState().enterScope('sandbox');
+    render(<Terminal />);
+    await user.type(input(), 'dig +short pulsegrid.sim{Enter}');
+    expect(log()).toHaveTextContent('203.0.113.10');
+    act(() => useWorkbenchStore.getState().enterScope('sandbox'));
+    expect(log()).toHaveTextContent('203.0.113.10');
+    act(() => useWorkbenchStore.getState().enterScope('mission:m1-selfheal-trap'));
+    expect(log()).not.toHaveTextContent('203.0.113.10');
+  });
 });

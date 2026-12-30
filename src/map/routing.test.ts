@@ -39,4 +39,20 @@ describe('map edge routing', () => {
     const r = routeEdge(HORIZONTAL, { from: 'users', to: 'cdn-waf', kind: 'flow' });
     expect(r.d.startsWith(`M${(40 + 26).toFixed(1)} 230.0`)).toBe(true);
   });
+
+  it('prod edges heading down start below the Cilium sub-label', () => {
+    for (const L of [HORIZONTAL, VERTICAL]) {
+      const box = labelBox(L, 'cluster-prod');
+      for (const e of MAP_EDGES.filter(
+        (x) => x.from === 'cluster-prod' || x.to === 'cluster-prod',
+      )) {
+        const inside = routeEdge(L, e).samples.filter(
+          (p) => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1,
+        );
+        expect(inside, `${e.from}>${e.to}`).toEqual([]);
+      }
+    }
+    const down = routeEdge(HORIZONTAL, { from: 'cluster-prod', to: 'otel', kind: 'telemetry' });
+    expect(down.samples[0]?.y).toBeGreaterThan(labelBox(HORIZONTAL, 'cluster-prod').y1);
+  });
 });
