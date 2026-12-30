@@ -8,6 +8,7 @@ import {
   type ExportFile,
 } from './schema';
 import { SETTINGS_KEY, selectSettingsData, useSettingsStore } from './settingsStore';
+import { SIM_KEY, useSimStore } from './simStore';
 
 export type ImportResult = { ok: true; data: ExportFile } | { ok: false; error: string };
 
@@ -18,6 +19,7 @@ export function buildExport(now: Date = new Date()): ExportFile {
     exportedAt: now.toISOString(),
     settings: selectSettingsData(useSettingsStore.getState()),
     progress: selectProgressData(useProgressStore.getState()),
+    sim: { world: useSimStore.getState().world },
   };
 }
 
@@ -64,6 +66,12 @@ export function parseImport(text: string): ImportResult {
 export function applyImport(data: ExportFile): void {
   useSettingsStore.getState().replace(data.settings);
   useProgressStore.getState().replace(data.progress);
+  const { sim: snapshot } = data;
+  if (snapshot) {
+    const sim = useSimStore.getState();
+    sim.stop();
+    sim.setWorld(snapshot.world);
+  }
 }
 
 function readFileText(file: File): Promise<string> {
@@ -89,10 +97,12 @@ export async function importFromFile(file: File): Promise<ImportResult> {
   return result;
 }
 
-/** Clears every persisted store (R4.6). */
+/** Clears every persisted store (R4.6). The simulator returns to a healthy baseline. */
 export function resetAll(): void {
   useSettingsStore.getState().reset();
   useProgressStore.getState().reset();
+  useSimStore.getState().reset();
   safeStorage.removeItem(SETTINGS_KEY);
   safeStorage.removeItem(PROGRESS_KEY);
+  safeStorage.removeItem(SIM_KEY);
 }

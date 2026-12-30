@@ -164,3 +164,41 @@ describe('progress rules', () => {
     expect(h[99]).toBe('cmd 119');
   });
 });
+
+describe('simulator snapshot in export and import (R4.2, R4.3)', () => {
+  it('exports the World and restores it on import', async () => {
+    const { useSimStore } = await import('./simStore');
+    useSimStore.getState().reset();
+    useSimStore.getState().tickOnce();
+    useSimStore.getState().dispatch({ type: 'session/useContext', env: 'stage' });
+    const file = buildExport(new Date('2026-01-02T03:04:05Z'));
+    expect(file.sim?.world.tick).toBe(1);
+    useSimStore.getState().reset();
+    expect(useSimStore.getState().world.session.kubeContext).toBe('prod');
+    const r = parseImport(JSON.stringify(file));
+    expect(r.ok).toBe(true);
+    if (r.ok) applyImport(r.data);
+    expect(useSimStore.getState().world.tick).toBe(1);
+    expect(useSimStore.getState().world.session.kubeContext).toBe('stage');
+  });
+
+  it('rejects a corrupted World and changes nothing', async () => {
+    const { useSimStore } = await import('./simStore');
+    useSimStore.getState().reset();
+    const before = useSimStore.getState().world;
+    const file = JSON.parse(JSON.stringify(buildExport(new Date(0)))) as {
+      sim: { world: { clusters: { prod: { cni: string } } } };
+    };
+    file.sim.world.clusters.prod.cni = 'mystery-cni';
+    const r = parseImport(JSON.stringify(file));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain('sim.world.clusters.prod.cni');
+    expect(useSimStore.getState().world).toBe(before);
+  });
+
+  it('still imports files exported before the simulator existed', () => {
+    const file = buildExport(new Date(0)) as Record<string, unknown>;
+    delete file['sim'];
+    expect(parseImport(JSON.stringify(file)).ok).toBe(true);
+  });
+});

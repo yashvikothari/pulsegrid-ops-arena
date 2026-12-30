@@ -13,8 +13,8 @@ There is no backend. All state lives in browser memory and localStorage, and eve
 IP, and credential is synthetic (`pulsegrid.sim`, `10.50.0.0/21`, RFC 5737 public ranges).
 See [`.kiro/steering/project-rules.md`](.kiro/steering/project-rules.md).
 
-> Status: early build. The app shell, settings, persistence, and hint system are in place.
-> Content and the simulator are in progress. See the spec in
+> Status: early build. The app shell, settings, persistence, hint system, simulation engine,
+> six chaos faults, and CLI engine are in place. The War-Room UI and content are in progress. See the spec in
 > [`.kiro/specs/pulsegrid-ops-arena/`](.kiro/specs/pulsegrid-ops-arena/).
 
 ## Local development

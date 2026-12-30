@@ -9,12 +9,15 @@ export interface Finding {
 const IPV4 = /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?:\/\d{1,2})?(?![\d.])/g;
 
 /**
+ * A hostname followed by `.identifier` is property access in code (for example `data.sim.world`),
+ * so it is not treated as a domain.
+ *
  * Real-world TLDs that should never appear in content unless allow-listed. Kept short and
  * lowercase-only so property access in code (for example `clusters.dev`) is not flagged.
  */
 const REAL_TLDS = ['com', 'net', 'org', 'io', 'cloud', 'ai', 'xyz', 'biz', 'gov', 'edu', 'uk'];
 const HOSTNAME = new RegExp(
-  String.raw`(?<![\w.-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:${REAL_TLDS.join('|')}|sim))(?![\w-])`,
+  String.raw`(?<![\w.-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:${REAL_TLDS.join('|')}|sim))(?!\.?[\w-])`,
   'g',
 );
 
@@ -22,6 +25,7 @@ const HOSTNAME = new RegExp(
 export const TOOL_DOMAIN_ALLOWLIST = [
   'argoproj.io',
   'k8s.io',
+  'kubernetes.io',
   'cilium.io',
   'projectcalico.org',
   'traefik.io',

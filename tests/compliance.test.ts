@@ -24,6 +24,7 @@ describe('compliance scanner', () => {
       "token: 'pgs_FAKE_12345678'",
       'apiVersion: argoproj.io/v1alpha1',
       'file values.yaml and image.tag v2.4.1',
+      'code: data.sim.world and topology.kubernetes.io/zone=sim-a',
     ].join('\n');
     expect(scanText(ok)).toEqual([]);
   });
