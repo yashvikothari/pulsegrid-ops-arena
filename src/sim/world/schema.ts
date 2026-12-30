@@ -1,0 +1,381 @@
+/**
+ * World model (design.md §6) defined as zod schemas. The TypeScript types in types.ts are
+ * inferred from these, and the same schemas validate persisted and imported snapshots.
+ */
+import { z } from 'zod';
+import { ENVS, S3_BUCKETS, SERVICES } from '../../data/network';
+import { FAULT_IDS } from '../../types/content';
+
+export const WORLD_VERSION = 1;
+
+export const envSchema = z.enum(ENVS);
+export const serviceSchema = z.enum(SERVICES);
+export const WORKLOAD_NAMES = [...SERVICES, 'traefik'] as const;
+export const workloadNameSchema = z.enum(WORKLOAD_NAMES);
+
+/** An object schema with every key present (zod's enum-keyed records are Partial). */
+function fullRecord<K extends string, T extends z.ZodTypeAny>(keys: readonly K[], value: T) {
+  const shape = Object.fromEntries(keys.map((k) => [k, value])) as { [P in K]: T };
+  return z.object(shape);
+}
+
+const int = z.number().int();
+const num = z.number().finite();
+
+export const resourcesSchema = z.object({
+  cpuReqM: num.nonnegative(),
+  cpuLimM: num.nonnegative(),
+  memReqMi: num.nonnegative(),
+  memLimMi: num.nonnegative(),
+});
+
+export const nodeSchema = z.object({
+  name: z.string(),
+  ip: z.string(),
+  zone: z.string(),
+  cpuAllocM: num,
+  memAllocMi: num,
+  createdTick: int,
+});
+
+export const terminationSchema = z.object({
+  reason: z.enum(['OOMKilled', 'Error', 'Evicted']),
+  exitCode: int,
+  tick: int,
+});
+
+export const podSchema = z.object({
+  name: z.string(),
+  rsHash: z.string(),
+  tag: z.string(),
+  node: z.string().nullable(),
+  ip: z.string().nullable(),
+  phase: z.enum(['Pending', 'ContainerCreating', 'Running', 'CrashLoopBackOff']),
+  ready: z.boolean(),
+  readyAtTick: int,
+  restarts: int.nonnegative(),
+  lastTermination: terminationSchema.optional(),
+  createdTick: int,
+  /** Tick the current container started (resets on restart). */
+  startedTick: int,
+  cpuM: num,
+  memMi: num,
+});
+
+export const replicaSetSchema = z.object({
+  hash: z.string(),
+  tag: z.string(),
+  resources: resourcesSchema,
+  createdTick: int,
+});
+
+export const rolloutSchema = z.object({
+  strategy: z.literal('blueGreen'),
+  autoPromotionEnabled: z.boolean(),
+  activeRs: z.string(),
+  previewRs: z.string().optional(),
+  /** Template hash the learner aborted. The controller will not retry it until `retry`. */
+  abortedRs: z.string().optional(),
+  phase: z.enum(['Healthy', 'Progressing', 'Paused', 'Degraded']),
+  message: z.string(),
+});
+
+export const loadProfileSchema = z.object({
+  /** Share of the env's dynamic (uncached) request rate this service serves. 0 for workers. */
+  trafficShare: num,
+  /** Fixed background rate for workers, per env. */
+  backgroundRps: num,
+  cpuBaseM: num,
+  cpuMPerRps: num,
+  memBaseMi: num,
+  memMiPerRps: num,
+  /** Amplitude of the periodic memory sawtooth as a fraction of base (GC, batch jobs). */
+  memSpikeFrac: num,
+  appLatencyMs: num,
+  baseErrorRate: num,
+  /** Error rate overrides per image tag (for example a buggy release). */
+  tagErrorRates: z.record(z.string(), num),
+  needsEgress: z.boolean(),
+});
+
+export const dependencySchema = z.object({
+  service: workloadNameSchema,
+  port: int,
+  /** Fraction of this service's requests that need the dependency. */
+  share: num,
+});
+
+export const workloadSchema = z.object({
+  name: workloadNameSchema,
+  kind: z.enum(['Deployment', 'Rollout', 'StatefulSet']),
+  namespace: z.string(),
+  image: z.string(),
+  tag: z.string(),
+  replicas: int.nonnegative(),
+  resources: resourcesSchema,
+  replicaSets: z.array(replicaSetSchema),
+  /** Current template hash (Deployment) or desired template hash (Rollout). */
+  currentRs: z.string(),
+  pods: z.array(podSchema),
+  rollout: rolloutSchema.optional(),
+  profile: loadProfileSchema,
+  dependsOn: z.array(dependencySchema),
+  port: int,
+  createdTick: int,
+});
+
+export const peerSchema = z.object({
+  app: workloadNameSchema.optional(),
+  namespace: z.string().optional(),
+});
+
+export const networkPolicySchema = z.object({
+  name: z.string(),
+  namespace: z.string(),
+  podSelector: z.object({ app: workloadNameSchema }),
+  policyTypes: z.array(z.enum(['Ingress', 'Egress'])),
+  ingress: z.array(z.object({ from: z.array(peerSchema), ports: z.array(int) })),
+  createdTick: int,
+});
+
+export const pvcSchema = z.object({
+  name: z.string(),
+  namespace: z.string(),
+  capacityGi: num,
+  storageClass: z.string(),
+  reclaimPolicy: z.enum(['Retain', 'Delete']),
+  volume: z.string(),
+  createdTick: int,
+});
+
+export const pdbSchema = z.object({
+  name: z.string(),
+  namespace: z.string(),
+  app: workloadNameSchema,
+  minAvailable: int,
+  createdTick: int,
+});
+
+export const clusterSchema = z.object({
+  env: envSchema,
+  name: z.string(),
+  flavor: z.enum(['k3s', 'managed']),
+  cni: z.enum(['flannel', 'cilium', 'calico']),
+  version: z.string(),
+  nodes: z.array(nodeSchema),
+  workloads: fullRecord(WORKLOAD_NAMES, workloadSchema),
+  networkPolicies: z.array(networkPolicySchema),
+  pvcs: z.array(pvcSchema),
+  pdbs: z.array(pdbSchema),
+  /** Small fixed rates for non-prod; prod traffic comes from world.traffic. */
+  dynamicRps: num,
+});
+
+export const wafRuleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  mode: z.enum(['off', 'log', 'block']),
+  /** Fraction of matching legitimate requests the rule wrongly flags. */
+  fpRate: num,
+  /** Path globs the rule applies to. Empty means all paths. */
+  paths: z.array(z.string()),
+  pathExceptions: z.array(z.string()),
+});
+
+export const edgeSchema = z.object({
+  dnsMode: z.enum(['dns-only', 'proxied']),
+  cacheKeyQuery: z.enum(['all', 'allowlist', 'ignore']),
+  varyHandling: z.enum(['honor-all', 'normalize', 'ignore-user-agent']),
+  imgproxyRule: z.object({ enabled: z.boolean(), edgeTtlSec: int, normalizeKey: z.boolean() }),
+  wafRules: z.array(wafRuleSchema),
+  botManagement: z.boolean(),
+  originTimeoutSec: num,
+});
+
+export const trafficSchema = z.object({
+  /** Cacheable image requests per second at the edge (prod). */
+  imgRps: num,
+  /** Uncacheable API and page requests per second at the edge (prod). */
+  dynamicRps: num,
+  crawler: z.object({
+    active: z.boolean(),
+    rps: num,
+    sourceIp: z.string(),
+    userAgent: z.string(),
+  }),
+});
+
+export const commitSchema = z.object({
+  sha: z.string(),
+  parent: z.string().nullable(),
+  message: z.string(),
+  author: z.string(),
+  tick: int,
+  /** Full new contents of each changed file. */
+  changes: z.record(z.string(), z.string()),
+});
+
+export const gitSchema = z.object({
+  commits: z.array(commitSchema),
+  localHead: z.string(),
+  remoteHead: z.string(),
+  workingTree: z.record(z.string(), z.string()),
+});
+
+export const argoAppSchema = z.object({
+  name: z.string(),
+  env: envSchema,
+  workload: workloadNameSchema,
+  path: z.string(),
+  autoSync: z.boolean(),
+  selfHeal: z.boolean(),
+  sync: z.enum(['Synced', 'OutOfSync', 'Syncing', 'Unknown']),
+  health: z.enum(['Healthy', 'Progressing', 'Degraded', 'Suspended', 'Missing']),
+  syncedRevision: z.string(),
+  operation: z.object({ revision: z.string(), startedTick: int }).optional(),
+  history: z.array(z.object({ id: int, revision: z.string(), tick: int })),
+  lastError: z.string().optional(),
+});
+
+export const s3VersionSchema = z.object({
+  versionId: z.string(),
+  size: int,
+  tick: int,
+  isDeleteMarker: z.boolean(),
+});
+
+export const bucketSchema = z.object({
+  versioning: z.enum(['Enabled', 'Suspended', 'Disabled']),
+  /** Newest version first. */
+  objects: z.record(z.string(), z.array(s3VersionSchema)),
+});
+
+export const tableSchema = z.object({
+  name: z.string(),
+  liveTup: int,
+  deadTup: int,
+  lastAutovacuumTick: int.nullable(),
+});
+
+export const dataSchema = z.object({
+  postgres: z.object({
+    autovacuum: z.boolean(),
+    tables: z.array(tableSchema),
+    maxConnections: int,
+  }),
+  pgbouncer: z.object({ poolMode: z.enum(['transaction', 'session']), defaultPoolSize: int }),
+  stunnel: z.object({ up: z.boolean() }),
+  redis: z.object({ maxMemMb: num }),
+  opensearch: z.object({ nodes: int, replicas: int, primaryShards: int }),
+  s3: fullRecord(S3_BUCKETS, bucketSchema),
+});
+
+export const containerSchema = z.object({
+  name: z.string(),
+  image: z.string(),
+  ports: z.string(),
+  createdTick: int,
+});
+
+export const obsSchema = z.object({
+  containers: z.array(containerSchema),
+  prometheus: z.object({
+    series: num,
+    baselineSeries: num,
+    sizeCapGb: num,
+    timeCapDays: num,
+    bytesPerSeriesPerDay: num,
+    cardinalityLeak: z.boolean(),
+  }),
+  otel: z.object({ tailSampling: z.boolean(), keepPct: num }),
+});
+
+export const eventSchema = z.object({
+  tick: int,
+  level: z.enum(['info', 'warn', 'error']),
+  source: z.enum(['argocd', 'kube', 'rollouts', 'git', 'edge', 'data', 'obs', 'system', 'session']),
+  env: envSchema.optional(),
+  reason: z.string(),
+  object: z.string().optional(),
+  message: z.string(),
+});
+
+export const actionSourceSchema = z.enum(['cli', 'ui', 'sandbox', 'system']);
+
+export const actionLogEntrySchema = z.object({
+  tick: int,
+  type: z.string(),
+  source: actionSourceSchema,
+  raw: z.string().optional(),
+  /** Serialized action payload. */
+  action: z.record(z.string(), z.unknown()),
+});
+
+export const envMetricsSchema = z.object({
+  originRps: num,
+  traefikReady: int,
+  traefikUtil: num,
+  traefikCpuM: num,
+  p99Ms: num,
+  rate5xxPct: num,
+  rate504Pct: num,
+  s3FetchMs: num,
+});
+
+export const serviceMetricsSchema = z.object({
+  rps: num,
+  cpuM: num,
+  memMi: num,
+  throttlePct: num,
+  errorRate: num,
+  readyPods: int,
+  pods: int,
+  oomKills: int,
+});
+
+export const metricsSchema = z.object({
+  tick: int,
+  edge: z.object({
+    edgeRps: num,
+    cacheableRps: num,
+    hitPct: num,
+    botRps: num,
+    wafBlockedRps: num,
+    wafFalsePositiveRps: num,
+    retryRps: num,
+    rate504Pct: num,
+    rate5xxPct: num,
+  }),
+  env: fullRecord(ENVS, envMetricsSchema),
+  services: fullRecord(ENVS, fullRecord(WORKLOAD_NAMES, serviceMetricsSchema)),
+  slo: z.object({ target: num, errorRatePct: num, burnRate: num, budgetRemainingPct: num }),
+  data: z.object({ dbLatencyMs: num, maxDeadRatio: num, pgConnections: num }),
+  obs: z.object({ series: num, retentionDays: num, tsdbSizeGb: num, obsMemPct: num }),
+  egressErrorRps: num,
+});
+
+export const worldSchema = z.object({
+  version: z.literal(WORLD_VERSION),
+  seed: int,
+  rngState: int,
+  tick: int,
+  clusters: fullRecord(ENVS, clusterSchema),
+  edge: edgeSchema,
+  traffic: trafficSchema,
+  network: z.object({ natAttached: z.boolean() }),
+  git: gitSchema,
+  argo: z.object({ apps: z.record(z.string(), argoAppSchema) }),
+  data: dataSchema,
+  obs: obsSchema,
+  faults: z.record(z.enum(FAULT_IDS), z.object({ since: int })),
+  session: z.object({
+    kubeContext: envSchema,
+    tshLoggedIn: z.boolean(),
+    tshExpiresTick: int.nullable(),
+    tshDb: z.string().nullable(),
+  }),
+  slo: z.object({ target: num, budgetConsumed: num }),
+  metrics: metricsSchema,
+  events: z.array(eventSchema),
+  actionLog: z.array(actionLogEntrySchema),
+});

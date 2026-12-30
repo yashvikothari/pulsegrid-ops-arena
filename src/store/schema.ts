@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { worldSchema } from '../sim/world/schema';
 
 /** Persisted and exported data shapes (R4). Bump SCHEMA_VERSION on breaking changes. */
 export const SCHEMA_VERSION = 1;
@@ -45,6 +46,8 @@ export const exportFileSchema = z.object({
   exportedAt: z.string().datetime(),
   settings: settingsDataSchema,
   progress: progressDataSchema,
+  /** Simulator snapshot. Optional so files exported before the simulator existed still import. */
+  sim: z.object({ world: worldSchema }).optional(),
 });
 export type ExportFile = z.infer<typeof exportFileSchema>;
 

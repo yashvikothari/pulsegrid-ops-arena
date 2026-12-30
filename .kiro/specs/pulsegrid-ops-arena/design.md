@@ -119,7 +119,7 @@ Mission and drill routes are lazy-loaded with `React.lazy` to keep the initial b
 | prod subnets | `10.50.3.0/24`, `10.50.4.0/24` | prod nodes (2 AZs) |
 | data subnet | `10.50.5.0/24` | PgBouncer, Stunnel, Postgres, Redis, ClickHouse, OpenSearch |
 | obs subnet | `10.50.6.0/24` | Obs-VM |
-| reserved | `10.50.7.0/24` | Unused, shown in the VPC concept |
+| services | `10.50.7.0/24` | Kubernetes Service ClusterIPs (dev .10+, stage .40+, prod .70+), so every displayed IP stays in the VPC range |
 | CDN edge anycast | `203.0.113.10`, `203.0.113.11` | What `dig` returns when Proxied |
 | L4 LB public | `198.51.100.20` | What `dig` returns when DNS-only |
 | NAT egress (prod/stage) | `198.51.100.30` | Outbound source IP |
@@ -224,12 +224,14 @@ type Action =
   | { type: 'edge/update'; patch: Partial<EdgeConfig> } | { type: 'edge/wafRule'; id; mode?; addException? }
   | { type: 'tsh/login' } | { type: 'tsh/logout' }
   | { type: 'db/vacuum'; table }
-  | { type: 's3/rm'; bucket; key; recursive } | { type: 's3/restoreVersion'; bucket; key; versionId }
-  | { type: 'fault/set'; id; on: boolean }
-  | { type: 'hint/reveal'; itemId; tier: 1 | 2 | 3 };
+  | { type: 's3/rm'; bucket; key; recursive } | { type: 's3/deleteVersion'; bucket; key; versionId }
+  | { type: 's3/setVersioning'; bucket; status }
+  | { type: 'fault/set'; id; on: boolean };
+  // Also: session/useContext, kube/deletePod, git/discard, git/pull, git/commitAndPush (Config editor),
+  // tsh/dbLogin. Mission hint usage is recorded by the mission runtime (task group 14).
 ```
 
-`reduce(world, action, meta: { source: 'cli' | 'ui' | 'sandbox' | 'system'; raw?: string })` returns a new World (via immer) and appends to `actionLog` and `events`. Imperative kube actions apply immediately, so the learner sees their change. Then the ArgoCD controller may revert it on the next tick (Section 8.2). This is the core of Mission 1.
+`reduce(world, action, meta: { source: 'cli' | 'ui' | 'sandbox' | 'system'; raw?: string })` returns `{ world, result }` (via immer). Successful actions are appended to `actionLog`. A failed action returns the original World and an error message. Imperative kube actions apply immediately, so the learner sees their change. Then the ArgoCD controller may revert it on the next tick (Section 8.2). This is the core of Mission 1.
 
 ## 8. Simulation engine [R10]
 
@@ -259,7 +261,7 @@ tick(world):
   3. metrics            → edge → origin → resources → slo → data → obs (pure functions, below)
   4. history            → (in store) append snapshot
   5. mission            → evaluate objectives (streak counters), run anti-pattern detectors
-  6. events             → cap event list, derive node health for the map
+  6. events             → refresh ArgoCD app health from this tick's pods and rollouts, cap lists
 ```
 
 ### 8.3 Metric models (`sim/metrics/*`)
@@ -269,24 +271,29 @@ The formulas are simple, explainable models, so the Lab can show the same math. 
 **CDN cache hit ratio** **[R19, Fault 1]**
 ```
 fQuery = { ignore: 1.0, allowlist: 0.97, all: 0.35 }[cacheKeyQuery]
-fVary  = { 'ignore-user-agent': 1.0, normalize: 0.95, 'honor-all': 0.45 }[varyHandling]
-hLegit = 0.92 × fQuery × fVary             // all + honor-all → 0.92×0.35×0.45 ≈ 0.145 (≈14%)
-botRps = crawlerActive && !botManagement ? 600 : 0      // unique URLs, always MISS
-hit    = hLegit × legitRps / (legitRps + botRps)
+fVary  = { 'ignore-user-agent': 1.0, normalize: 0.95, 'honor-all': 0.5 }[varyHandling]
+hImg   = 0.92 × fQuery × fVary             // all + honor-all → 0.92×0.35×0.5 ≈ 0.16
+botRps = crawlerActive && !botManagement ? 150 : 0
+hBot   = keyNormalized ? hImg : 0          // the crawler's unique query strings only defeat an un-normalized key
+hit    = (legitImg × hImg + botRps × hBot) / (legitImg + botRps)   // Mission 3 start ≈ 14%
 ```
-The `/imgproxy` rule with `normalizeKey` forces `fQuery = 0.97` and `fVary = 1.0` for image traffic.
+The `/imgproxy` rule with `normalizeKey` forces `fQuery = 0.97` and `fVary = 1.0` for image traffic (≈ 89%). DNS-only mode bypasses the CDN and WAF entirely (hit = 0).
 
-**WAF false positives**: for each Block rule, `blocked = rps × fpRate` on matching paths (unless excepted). Blocked image requests trigger client retries: `retryRps = blocked × 1.5`, which adds to edge RPS.
+**WAF false positives**: for each Block rule, `blocked = rps × fpRate` on matching paths (unless excepted). Clients retry blocked requests with fresh signed URLs: `retryRps = blocked × 1.5`, which adds to edge RPS and reaches the origin as cache misses. Log mode only records would-be blocks.
 
 **Origin and Traefik**
 ```
 originRps = edgeRps × (1 − hit) + retryRps
-capacity  = traefik.readyReplicas × 900 rps
-ρ         = min(originRps / capacity, 0.99)
-traefikMs = 4 / (1 − ρ)                            // M/M/1-style queueing
-imgMs     = s3FetchP99Ms (180 healthy, 2500 under fault) when img-proxy serves a miss
-p99Ms     = (traefikMs + appMs + imgMs) × (1 + 3ρ²)
-rate504   = logistic((p99Ms − originTimeoutSec×1000) / 1500)   // ≈0 when p99 ≪ 10 s
+capacity  = traefik.readyReplicas × 970 rps      // 1000m CPU limit, 1m per request/s
+ρ         = originRps / capacity
+traefikMs = 4 / (1 − min(ρ, 0.95)) + max(0, ρ − 0.95) × 3000   // queueing plus backlog when overloaded
+s3Ms      = 150 + 2400 × min(1, (s3Rps / 1000)²)  // S3 slows down under heavy miss traffic
+p99Ms     = (traefikMs + appMs) × (1 + 3·min(ρ,1)²) + (imgMissShare > 1% ? s3Ms + imgProxyMs : 0)
+timeouts  = exp(−ln(100) × timeout / p99)         // exponential tail: P(latency > 10 s)
+```
+S3 latency is a symptom: it falls back to about 190 ms once the cache key is fixed, which is the lesson of Mission 3. With the storm conditions, the model gives about 14% hit, p99 near 15 s, and about 4% edge 504s. Fixing only the cache leaves one Traefik replica overloaded (p99 about 2 s), and only scaling Traefik leaves S3 slow (p99 about 2.5 s), so both fixes are needed.
+
+```
 ```
 
 **Resources**: `cpuUsageM = baseCpu + rps × cpuMPerRps`. `throttlePct = max(0, (cpuUsageM − cpuLimM) / cpuUsageM)`, and throttling adds latency. Memory per pod follows `memMiPerPod × loadFactor` plus a slow sawtooth (GC). Above `memLimMi` the pod is OOMKilled.
@@ -301,7 +308,7 @@ budgetConsumed += errorRate × tickSimSeconds / (windowSeconds × (1 − sloTarg
 ```
 Each 2 s tick counts as 120 simulated seconds (`timeScale = 60`) against a 30-day window. That way a 10-minute incident visibly burns budget. The fast-burn line sits at 14.4×.
 
-**Data and Obs**: Postgres `deadTupRatio` grows 0.4% per tick when autovacuum is off and query latency scales with `1 + 4 × deadTupRatio`. Prometheus `series` grows 8% per tick under the cardinality fault. `effectiveRetentionDays = min(timeCap, sizeCapBytes / (series × bytesPerSeriesPerDay))`.
+**Data and Obs**: Postgres dead tuples grow 1% of live rows per tick when autovacuum is off (autovacuum runs when a table passes 5%). Per-query latency is `4 ms × (1 + 30 × deadRatio²)`, and pulse-api runs about 6 queries per request. Prometheus `series` grows 8% per tick under the cardinality fault. `effectiveRetentionDays = min(timeCap, sizeCapBytes / (series × bytesPerSeriesPerDay))`.
 
 ### 8.4 Health derivation (map colors) [R11.2]
 
@@ -324,13 +331,14 @@ Six faults are defined in `data/faults.ts` (requirements Appendix G). `inject` a
 
 ## 10. CLI design [R12]
 
-Pipeline for one input line:
+Pipeline for one input line (`cli/execute.ts`, pure):
 
 ```
-raw → tokenize (quotes, escapes, `--`) → parse (global flags: --context, -n, -o, -l)
-    → registry.resolve(path) → handler(ctx) → { output: Line[], actions: Action[] }
-    → store.dispatch(actions, {source:'cli', raw}) → append output to terminal buffer
+raw → tokenize (quotes, escapes, `--`) → parseArgs (--k=v, --k v, -k v, -sI)
+    → family handler(ctx) → { lines, actions, after? }
+    → reduce(world, action, {source:'cli', raw}) for each action → { world, lines }
 ```
+The terminal (task group 11) stores the returned World in `simStore`.
 
 - **Registry**: a tree of `CommandSpec { name, summary, usage, args, flags, children?, handler?, complete? }`. Handlers are pure: `(parsed, world) => CliResult`. They read the World and return actions. They never mutate.
 - **Context**: `--context=dev|stage|prod` (or `--context dev`) overrides `world.session.kubeContext`. `kubectl config use-context` changes the default. The prompt shows `ops@pulsegrid (prod) $`.

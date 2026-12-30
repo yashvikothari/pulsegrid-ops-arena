@@ -43,44 +43,44 @@ Phase 1 scope: the full app shell, Lab, Drills, Chaos Sandbox, simulation engine
 
 ## 6. Simulation core: World, actions, reducer
 
-- [ ] 6.1 Write `sim/world/types.ts` and `initialWorld(seed)` with a healthy baseline for all 3 clusters, 9 services, edge, git repo (seeded commits and `values.yaml` per app/env), ArgoCD apps, data layer, and Obs-VM. _R10.7, R10.8, D§6_
-- [ ] 6.2 Write `selectors.ts`: `desiredFor` (memoized YAML parse per sha), `liveFor`, `drift`, `nodeHealth`, `canReach`. _D§6, D§8.4_
-- [ ] 6.3 Write the `Action` union and `reduce()` with immer. Append to `actionLog` and `events`. _R10.9, D§7_
-- [ ] 6.4 Implement git actions: edit file, commit, revert (inverse patch), push. _R15.5, D§10_
-- [ ] 6.5 Write tests for every action type, including git revert correctness. _R22.3_
+- [x] 6.1 Write `sim/world/types.ts` and `initialWorld(seed)` with a healthy baseline for all 3 clusters, 9 services, edge, git repo (seeded commits and `values.yaml` per app/env), ArgoCD apps, data layer, and Obs-VM. _R10.7, R10.8, D§6_
+- [x] 6.2 Write `selectors.ts`: `desiredFor` (memoized YAML parse per sha), `liveFor`, `drift`, `nodeHealth`, `canReach`. _D§6, D§8.4_
+- [x] 6.3 Write the `Action` union and `reduce()` with immer. Append to `actionLog` and `events`. _R10.9, D§7_
+- [x] 6.4 Implement git actions: edit file, commit, revert (inverse patch), push. _R15.5, D§10_
+- [x] 6.5 Write tests for every action type, including git revert correctness. _R22.3_
 
 ## 7. Simulation engine: tick, controllers, metrics
 
-- [ ] 7.1 Add `rng.ts` (mulberry32 with state kept in World) and a `history.ts` ring buffer (150 points per series). _R10.3, R10.4_
-- [ ] 7.2 Write `controllers/argocd.ts`: drift detection, selfHeal revert with event, autoSync starting a 3 s sync, `syncComplete`. _R13.4, R13.5_
-- [ ] 7.3 Write `controllers/rollouts.ts`: Blue-Green preview RS, `Paused - BlueGreenPause` when `autoPromotionEnabled=false`, promote, abort, retry. _R17.5, R17.6_
-- [ ] 7.4 Write `controllers/kube.ts`: pod reconciliation, CPU throttling, OOMKill when usage > limit, node overcommit kills, Pending when requests > allocatable, NetworkPolicy enforcement by CNI. _R18.1–R18.4_
-- [ ] 7.5 Write `metrics/edge.ts` and `metrics/origin.ts`: cache hit model, WAF false positives and retries, Traefik queueing, S3 latency, 504 logistic. _R19.2, D§8.3_
-- [ ] 7.6 Write `metrics/resources.ts`, `metrics/slo.ts` (burn rate, budget with time scale), `metrics/data.ts` (dead tuples), and `metrics/obs.ts` (series and retention). _R14.4, D§8.3_
-- [ ] 7.7 Write `engine/tick.ts` with the fixed stage order. _R10.2_
-- [ ] 7.8 Write tests: stage order; determinism; selfHeal revert; Blue-Green pause and promote; OOM; NetworkPolicy by CNI; cache hit at 14% and 89%; latency monotonic in ρ; burn rate; retention. _R22.3_
+- [x] 7.1 Add `rng.ts` (mulberry32 with state kept in World) and a `history.ts` ring buffer (150 points per series). _R10.3, R10.4_
+- [x] 7.2 Write `controllers/argocd.ts`: drift detection, selfHeal revert with event, autoSync starting a 3 s sync, `syncComplete`. _R13.4, R13.5_
+- [x] 7.3 Write `controllers/rollouts.ts`: Blue-Green preview RS, `Paused - BlueGreenPause` when `autoPromotionEnabled=false`, promote, abort, retry. _R17.5, R17.6_
+- [x] 7.4 Write `controllers/kube.ts`: pod reconciliation, CPU throttling, OOMKill when usage > limit, node overcommit kills, Pending when requests > allocatable, NetworkPolicy enforcement by CNI. _R18.1–R18.4_
+- [x] 7.5 Write `metrics/edge.ts` and `metrics/origin.ts`: cache hit model, WAF false positives and retries, Traefik queueing, S3 latency, 504 logistic. _R19.2, D§8.3_
+- [x] 7.6 Write `metrics/resources.ts`, `metrics/slo.ts` (burn rate, budget with time scale), `metrics/data.ts` (dead tuples), and `metrics/obs.ts` (series and retention). _R14.4, D§8.3_
+- [x] 7.7 Write `engine/tick.ts` with the fixed stage order. _R10.2_
+- [x] 7.8 Write tests: stage order; determinism; selfHeal revert; Blue-Green pause and promote; OOM; NetworkPolicy by CNI; cache hit at 14% and 89%; latency monotonic in ρ; burn rate; retention. _R22.3_
 
 ## 8. Simulation store and loop
 
-- [ ] 8.1 Create `simStore`: World (persisted without history), history (memory only), `dispatch`, `start`/`stop`/`reset`, single-interval guard. _R10.1, R10.5, R4.2_
-- [ ] 8.2 Add the 3 s sync timer that pauses and resumes with the loop, and auto-pause on `visibilitychange`. _R10.6, R13.5_
-- [ ] 8.3 Write tests with fake timers: one interval only; pause stops ticks and MTTR; sync completes 3 s after start. _R22.3_
+- [x] 8.1 Create `simStore`: World (persisted without history), history (memory only), `dispatch`, `start`/`stop`/`reset`, single-interval guard. _R10.1, R10.5, R4.2_
+- [x] 8.2 Add the 3 s sync timer that pauses and resumes with the loop, and auto-pause on `visibilitychange`. _R10.6, R13.5_
+- [x] 8.3 Write tests with fake timers: one interval only; pause stops ticks and MTTR; sync completes 3 s after start. _R22.3_
 
 ## 9. Faults
 
-- [ ] 9.1 Write `data/faults.ts` with the 6 faults (inject, revert, modifiers, affects, mechanism text). _R21.1, D§9_
-- [ ] 9.2 Write tests: each fault changes its metrics within 2 ticks; all 6 together run without errors; revert restores baseline. _R21.2, R21.3_
+- [x] 9.1 Write `data/faults.ts` with the 6 faults (inject, revert, modifiers, affects, mechanism text). _R21.1, D§9_
+- [x] 9.2 Write tests: each fault changes its metrics within 2 ticks; all 6 together run without errors; revert restores baseline. _R21.2, R21.3_
 
 ## 10. CLI engine
 
-- [ ] 10.1 Write `tokenize.ts`, `parse.ts` (global flags, `--k=v` / `--k v`), and `normalize.ts`. _R9.3, D§10_
-- [ ] 10.2 Write `registry.ts`, `complete.ts` (static and World-driven completers), and `suggest.ts` (edit distance ≤ 2). _R12.3, R12.4_
-- [ ] 10.3 Write the `kubectl` handlers (get, describe, logs, top, scale, set image, rollout, patch, config, exec curl) with kubectl-style tables. _App. F_
-- [ ] 10.4 Write the `kubectl argo rollouts` and `argocd app` handlers. _App. F_
-- [ ] 10.5 Write the `git`, `curl` (cache headers, WAF 403, 504, timeouts), and `dig` (proxied vs DNS-only) handlers. _App. F, R19.3_
-- [ ] 10.6 Write `tsh` (login gating and expiry) and `psql` (fixed query set, VACUUM). _R12.8_
-- [ ] 10.7 Write `aws s3` / `s3api` (versioning, delete markers, list-object-versions) and `docker` (Obs-VM containers). Add builtins: help, clear, history, and the "not simulated" fallback. _App. F, D§19_
-- [ ] 10.8 Write tests: tokenizer and parser edge cases; normalize equivalence; completion; suggestions; a golden output per family; actions emitted for mutating commands. _R22.3_
+- [x] 10.1 Write `tokenize.ts`, `parse.ts` (global flags, `--k=v` / `--k v`), and `normalize.ts`. _R9.3, D§10_
+- [x] 10.2 Write `registry.ts`, `complete.ts` (static and World-driven completers), and `suggest.ts` (edit distance ≤ 2). _R12.3, R12.4_
+- [x] 10.3 Write the `kubectl` handlers (get, describe, logs, top, scale, set image, rollout, patch, config, exec curl) with kubectl-style tables. _App. F_
+- [x] 10.4 Write the `kubectl argo rollouts` and `argocd app` handlers. _App. F_
+- [x] 10.5 Write the `git`, `curl` (cache headers, WAF 403, 504, timeouts), and `dig` (proxied vs DNS-only) handlers. _App. F, R19.3_
+- [x] 10.6 Write `tsh` (login gating and expiry) and `psql` (fixed query set, VACUUM). _R12.8_
+- [x] 10.7 Write `aws s3` / `s3api` (versioning, delete markers, list-object-versions) and `docker` (Obs-VM containers). Add builtins: help, clear, history, and the "not simulated" fallback. _App. F, D§19_
+- [x] 10.8 Write tests: tokenizer and parser edge cases; normalize equivalence; completion; suggestions; a golden output per family; actions emitted for mutating commands. _R22.3_
 
 ## 11. Workbench components
 
